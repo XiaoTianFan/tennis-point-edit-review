@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026.12.14-v28.1
+
+- Preserve continuous sound across adjoining chapter and point markers on the same source. Keep short fades at genuine cuts and silent holds.
+- Anchor the sample clock to each uninterrupted range. Test fractional frame rates, one-frame chapters, skipped clips and the final AAC export.
+
 ## 2026.12.13-v28.0
 
 - Start with the player's question and a direct audiovisual review. Load the relevant coaching, scoring, measurement or editing guide only as needed.

@@ -93,7 +93,7 @@ python tools/validate.py
 npm run check:adapters
 ```
 
-工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.13-v28.0**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
+工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.14-v28.1**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
 
 上版合并本地端点检查、视觉证据与集成复核改进，以及云端v27.0发球估速流水线；保留范围和验证边界见[集成记录](docs/v27-integration.md)。
 

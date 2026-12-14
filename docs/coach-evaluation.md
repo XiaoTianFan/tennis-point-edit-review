@@ -469,6 +469,28 @@ without reusing a nearby prediction. Report timing tolerances, misses,
 extras, ambiguous touches and actions corrected. A reviewer correcting
 their own observations cannot supply an independent gold standard.
 
+### Sound at chapter boundaries
+
+A point or camera label can split a continuous recording. Fading each
+piece for two frames at either end reduced the audio near a split even
+when its timing was correct. In a continuous chaptered review, 197
+half-second comparisons included all 50 internal joins. The measured
+lag was zero throughout, but similarity to the source fell to 0.896 at
+one join. Listening only in the middle of clips would miss the problem.
+
+The native renderer now uses one sound range while the same asset runs
+forward without a missing or repeated frame. It retains fades at
+discontinuities, on either side of holds and at the outer ends. In three
+recordings we compared the decoded first 250 ms after 15, 6 and 90
+internal boundaries, including bounded streaming blocks. The best
+correlation within ±3 samples was at zero in all 111 checks. Minimum
+correlation before encoding was 0.9992. These samples check continuity
+in this material. They do not measure an original microphone delay.
+
+Run `python -m unittest tools.test_original_export` for a synthetic
+split-versus-unsplit comparison, a check on selection and reordering,
+and an end-to-end level check over a chapter and a real trim.
+
 ## Can the computer help place the court?
 
 The [line finder](../skills/tennis-point-edit-review/scripts/coach_lines.py)

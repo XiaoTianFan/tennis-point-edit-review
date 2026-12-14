@@ -124,6 +124,32 @@ def exact_read(pipe, size):
     return result
 
 
+def audio_spans(clips):
+    """Pair each picture clip with its uninterrupted source audio range.
+
+    Work on the final export selection, so skipping a point can introduce
+    a real cut. Leave picture boundaries and their point IDs untouched.
+    """
+    i = 0
+    while i < len(clips):
+        first = clips[i]
+        if first.get('kind') == 'hold':
+            yield first, first, 0
+            i += 1
+            continue
+        end = i + 1
+        while end < len(clips):
+            after = clips[end]
+            if (after.get('kind') == 'hold' or first['assetId'] != after['assetId']
+                    or clips[end-1]['outFrame'] != after['inFrame']):
+                break
+            end += 1
+        span = dict(first, outFrame=clips[end-1]['outFrame'])
+        for j in range(i, end):
+            yield clips[j], span, clips[j]['inFrame'] - first['inFrame']
+        i = end
+
+
 def pcm_chunk(asset, clip, offset, count, global_start, rate, sample_rate, channels):
     import numpy as np
     begin = nearest(Fraction(global_start) * sample_rate / rate)
@@ -131,7 +157,11 @@ def pcm_chunk(asset, clip, offset, count, global_start, rate, sample_rate, chann
     length = end - begin
     if clip.get('kind') == 'hold' or not asset.get('sourceSettings', {}).get('audio'):
         return np.zeros((length, channels), dtype=np.float32)
-    start = Fraction(asset['sourceMapping']['originSeconds']) + Fraction(clip['inFrame'] + offset) / rate
+    # One origin per continuous run. Rounding each source boundary again
+    # after a trim could duplicate or skip a sample at fractional frame rates.
+    clip_start = nearest(Fraction(global_start-offset) * sample_rate / rate)
+    start = (Fraction(asset['sourceMapping']['originSeconds']) + Fraction(clip['inFrame']) / rate
+             + Fraction(begin-clip_start, sample_rate))
     # async/first_pts retains real gaps/late audio as silence; no per-cut AAC.
     args = source_input(asset, start) + ['-vn', '-map', '0:a:0', '-af',
             f'atrim=start={float(start):.9f},asetpts=PTS-({start})/TB,aresample={sample_rate}:async=1:first_pts=0,'
@@ -140,8 +170,7 @@ def pcm_chunk(asset, clip, offset, count, global_start, rate, sample_rate, chann
     with decoder(args) as pipe:
         pcm = np.frombuffer(exact_read(pipe, length*channels*4), dtype='<f4').reshape(length, channels).copy()
         if pipe.read(1): raise ValueError('Audio decoder exceeded chunk bound')
-    # Fades apply to the true clip, not the internal streaming chunk boundaries.
-    clip_start = nearest(Fraction(global_start-offset) * sample_rate / rate)
+    # Only the ends of the run are audible edits.
     clip_end = nearest(Fraction(global_start-offset+duration(clip)) * sample_rate / rate)
     fade = min(nearest(2 * sample_rate / rate), (clip_end-clip_start)//2)
     if fade:
@@ -189,12 +218,12 @@ def encode(project, settings, path, fingerprints, progress, *, compositor=None):
                 frame.sample_rate, frame.pts, frame.time_base = sr, audio_pos, Fraction(1, sr)
                 audio_pos += frame.samples
                 for packet in sound.encode(frame): output.mux(packet)
-        for clip in project['clips']:
+        for clip, audio_span, audio_offset in audio_spans(project['clips']):
             asset = assets[clip['assetId']]
             unchanged(fingerprints[asset['id']])
             for offset in range(0, duration(clip), max(1, int(rate*CHUNK_SECONDS))):
                 count = min(duration(clip)-offset, max(1, int(rate*CHUNK_SECONDS)))
-                pcm = pcm_chunk(asset, clip, offset, count, timeline_pos, rate, sr, channels)
+                pcm = pcm_chunk(asset, audio_span, audio_offset+offset, count, timeline_pos, rate, sr, channels)
                 max_pcm = max(max_pcm, pcm.nbytes); chunks += 1
                 pcm_at = 0
                 with decoder(video_command(project, viewport, asset, clip, offset, count)) as pipe:

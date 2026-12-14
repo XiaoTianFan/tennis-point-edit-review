@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 from tools.test_local_editor import sample, bind_fixture, SCRIPTS
 from local_media import prepare_media, export_video, run, probe
-from local_render import pcm_chunk, video_command, nearest
+from local_render import audio_spans, pcm_chunk, video_command, nearest
 from source_binding import bind_legacy
 
 
@@ -36,6 +36,61 @@ class OriginalExportTests(unittest.TestCase):
         p['assets']=[dict(id='src',**meta)]
         p['review']['rows']=[]
         return p
+
+    def test_audio_runs_follow_selected_sources_and_leave_video_edits_untouched(self):
+        def clip(i, a, b, asset='src'):
+            return dict(id=i, pointId='P'+i, inFrame=a, outFrame=b, assetId=asset)
+        items = [clip('1',10,17),clip('2',17,18),clip('3',18,33),clip('4',39,45),
+                 clip('5',45,55,'other'),clip('6',53,54,'other'),
+                 dict(id='7',kind='hold',assetId='other',inFrame=54,durationFrames=3),
+                 clip('8',54,60,'other'),clip('9',42,46,'other')]
+        original = copy.deepcopy(items)
+        spans = list(audio_spans(items))
+        self.assertEqual([c for c,_,_ in spans], original)
+        self.assertEqual([(s['inFrame'],s.get('outFrame'),n) for _,s,n in spans],
+                         [(10,33,0),(10,33,7),(10,33,8),(39,45,0),(45,55,0),
+                          (53,54,0),(54,None,0),(54,60,0),(42,46,0)])
+        self.assertEqual([s['outFrame'] for _,s,_ in audio_spans([items[0],items[2]])], [17,33])
+        self.assertEqual(items, original)
+
+    def test_adjacent_chapters_match_one_unsplit_audio_range(self):
+        import numpy as np
+        p = self.project(self.source())
+        rate = Fraction(p['fps'])
+        asset = p['assets'][0]
+        # Nonzero origin on the master clock, a trimmed source, fractional
+        # samples per frame and a one-frame chapter over a continuous sound.
+        frames = [13, 36, 37, 63, 80, 117]
+        clips = [dict(inFrame=a, outFrame=b, assetId='src') for a,b in zip(frames,frames[1:])]
+        start = 9
+        whole = dict(clips[0], outFrame=frames[-1])
+        raw = pcm_chunk(asset, whole, 0, 104, start, rate, 48000, 1)
+        parts = [pcm_chunk(asset, s, k, c['outFrame']-c['inFrame'], start+k, rate, 48000, 1)
+                 for c,s,k in audio_spans(clips)]
+        stitched = np.concatenate(parts)
+        self.assertEqual(len(stitched),len(raw))
+        self.assertEqual(float(stitched[0,0]),0)
+        self.assertLess(abs(stitched[-1,0]),.001)
+        # Silence from per-clip fades must not replace sound on either side.
+        for i in frames[1:-1]:
+            pos = nearest((start+i-frames[0])*48000/rate)-nearest(start*48000/rate)
+            self.assertGreater(float(np.sqrt(np.mean(stitched[pos-48:pos+48]**2))), .06)
+        np.testing.assert_allclose(stitched, raw, atol=1e-6)
+
+    def test_export_preserves_audio_through_a_point_boundary_but_fades_a_trim(self):
+        import numpy as np
+        p = self.project(self.source())
+        p['clips'] = [dict(id=f'cut{i}',assetId='src',pointId=f'P{i:03}',inFrame=a,outFrame=b)
+                      for i,(a,b) in enumerate([(3,40),(40,78),(90,120)])]
+        saved = export_video(p,self.root/'audio-joins',user_requested=True)
+        actual = np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-i',saved['path'],
+                                '-f','f32le','-ac','1','-']), dtype='<f4')
+        def rms(frame):
+            i = nearest(frame*48000/Fraction(p['fps']))
+            return float(np.sqrt(np.mean(actual[i-140:i+140]**2)))
+        self.assertGreater(rms(37),.04)
+        self.assertLess(rms(75),.025)
+        self.assertEqual(len(saved['ranges']),3)
 
     def test_many_cuts_do_not_accumulate_aac_padding_and_hold_is_silent(self):
         import numpy as np

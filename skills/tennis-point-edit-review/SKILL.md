@@ -5,7 +5,7 @@ description: Tennis video coach and editor. Read rallies with audio, chart shots
 
 # Courtside · 视频教练与逐分剪辑
 
-**2026.12.13-v28.0**。按用户目标选择最短可行路径。保留已有工程、原片、稳定编号、已采用边界和用户判断。沿用交互语言，明确指定优先，产物遵循[语言策略](references/output-language.md)。只更新技能时不触碰已有比赛或账户副本。
+**2026.12.14-v28.1**。按用户目标选择最短可行路径。保留已有工程、原片、稳定编号、已采用边界和用户判断。沿用交互语言，明确指定优先，产物遵循[语言策略](references/output-language.md)。只更新技能时不触碰已有比赛或账户副本。
 
 ## 第一轮
 
