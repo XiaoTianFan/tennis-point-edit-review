@@ -3,6 +3,16 @@ from pathlib import Path
 spec=importlib.util.spec_from_file_location('transport',Path(__file__).with_name('package.py'))
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class PackageTests(unittest.TestCase):
+    def test_binary_tool_caches_are_not_distributed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/'SKILL.md').write_text('example',encoding='utf-8')
+            for name in ('.ruff_cache','.pytest_cache','__pycache__'):
+                folder=root/'scripts'/name/'nested'
+                folder.mkdir(parents=True)
+                (folder/'run').write_bytes(bytes([255,240,90]))
+            self.assertEqual(m.read_package(root),{'SKILL.md':'example'})
+
     def test_distribution_excludes_development_records(self):
         files=m.read_package()
         archive=m._archive.archive_files(json.loads(files[m.ARCHIVE]))

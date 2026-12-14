@@ -1,6 +1,10 @@
 # 本地编辑与复核工作台
 
-本地复用 **Courtside / Edit**：agent用终端/JSON，用户在浏览器剪辑与复核；不重写UI或另建复核工程/离线HTML，判读、统计与估速仍按各阶段细则。
+本地复用 **Courtside / Edit**：agent用终端/JSON，用户在浏览器剪辑与复核；沿用同一工程和复核界面。逐拍检查用内置 Coach。按需制作的[离线教练回放](coach-record.md#交付)只读，与本地可编辑核分表分开。正式编辑、判读、统计与估速仍按各阶段细则。
+
+## 统一界面
+
+新增面板、回放页、训练工具和屏幕报告沿用原编辑器。复用 `scripts/local_web/court.css`，独立页面可按 `scripts/local_pages.py` 一并内嵌 `standalone.css`。使用深灰底、细分隔线、方角、紧凑行高、等宽时间码。亮黄绿留给主操作、当前选择和键盘焦点。信息优先，标签简短，方法和限制放在相关数字旁或可展开处。小屏按任务顺序折叠，保留触控尺寸。键盘、窄屏和双语长标签都要复核。纸张打印可单设浅底。正式成片沿用原模板。
 
 ## 启动与依赖
 
@@ -11,10 +15,18 @@ Python媒体依赖可在工作区独立环境安装：`python -m pip install -r 
 ```sh
 python "<skill>/scripts/local_editor.py" doctor
 python "<skill>/scripts/local_editor.py" workspace --source "<source>"
-python "<skill>/scripts/local_editor.py" media "<source>" "<work>/source-proxy.mp4"
+python "<skill>/scripts/local_editor.py" direct "<source>" "<work>/source.media.json" --seek-copy "<work>/indexed.mp4"
 python "<skill>/scripts/local_editor.py" init "<work>/plan.json" "<work>/edit"
 python "<skill>/scripts/local_editor.py" serve "<work>/edit" --open
 ```
+
+多场复盘时在同一启动命令中列出其他工程。编辑器和教练页顶栏都可直接切换，停留在当前模式。每个工程独立保留剪口、答案、选择、导出和播放位置。切换保留的播放位置限于同一浏览器标签。新的工程身份和同一工程的备份不能混用。只列出本轮使用的目录，勿遍历用户磁盘。
+
+```sh
+python "<skill>/scripts/local_editor.py" serve "<work>/edit" --also "<other>/edit" --also "<third>/edit" --open
+```
+
+跨场趋势另加 `--library "<private>/players.sqlite"` 并在「球员」确认身份与入库。仅切换工程不入库。不要把同一分的不同剪辑当成多次记录。原片或判定改变时先回看相应片段。若来源、角色和触拍范围能通过检查，界面可核对差异并更新分析。若提示冲突则修正或撤销剪辑，或[通过助手复核](coach-record.md#从一次直接观看开始)。此操作不写比分、不确认统计，也不代替重做记分图层。
 
 `<skill>/<work>/<source>`替换为当前任务路径，参数加引号。缺模块时在工作区独立runtime运行`npm install --prefix "<work>/runtime" --save-exact react react-dom esbuild playwright`，保留锁文件并设置本进程`NODE_PATH`。可用已装Edge/Chrome，计划指定`browserChannel=msedge/chrome`；无浏览器时在runtime执行`npx playwright install chromium`。`doctor`仅证明依赖存在，实际`init`和合成预览才证明可用。
 
@@ -24,13 +36,17 @@ python "<skill>/scripts/local_editor.py" serve "<work>/edit" --open
 
 ## 媒体与时间
 
-每个新任务先读取原片完整stream／format元数据：编码与显示尺寸、旋转/SAR、有理fps、起始PTS／time base、时长及音频采样率／声道；`media`保存这些信息与源SHA-256到`.media.json`。按显示画幅等比生成最大1080p工作副本（长边≤1920、短边≤1080，竖屏相应转置），较小原片默认不放大；归一旋转/SAR并补齐偶数尺寸，不改原片。工作副本一次由原片生成，不先做低清“原片”再制作第二份代理。
+只做原生视听复盘无需先建工程。进入本地编辑时先读取原片完整 stream／format 元数据，包括编码与显示尺寸、旋转/SAR、有理fps、起始PTS／time base、时长及音频采样率／声道。`direct` 和 `media` 都将这些信息与源 SHA-256 保存到 `.media.json`。
+
+先试 `direct` 绑定完整、零起点、显示像素方正、未旋转、逐行 SDR、预算内的 AVC MP4 和可选单或双声道 AAC-LC。它检查每个视频包的呈现网格和索引入口，并且不解码图像。正常时工作路径与原片相同。若索引含非 IDR 恢复点，`--seek-copy` 仅在可安全缩短同步样本表时另写工作副本，音画包和时钟保持原样。无法验证、需要裁片、浏览器实际跳转失败或源不合适时用 `python "<skill>/scripts/local_editor.py" media "<source>" "<work>/source-proxy.mp4"`，计划引用对应元数据。务必在几个相距较远的分间前后跳看。
+
+`media` 按显示画幅等比生成最大1080p工作副本（长边≤1920、短边≤1080，竖屏相应转置），较小原片默认不放大；归一旋转/SAR并补齐偶数尺寸，不改原片。工作副本一次由原片生成，不先做低清“原片”再制作第二份代理。
 
 `media`沿用源有理fps、音频采样率和声道生成H.264/AAC CFR代理；空间降采样不自动降低fps。显式`--width`也必须在1080p预算内，`--fps`独立设置；有界片段用`--start/--duration`。原片仍是originalPath和源身份的绑定对象，导航使用工作副本，精确取证回原片小ROI。SDR保留并输出Rec.709；HDR先验收色调映射，不静默转换PQ/HLG。
 
 计划可写`in/out/duration/start/endSeconds`，初始化只换算一次为整数帧、左闭右开；同一边界不能同时给秒与帧。新代理首视频PTS为0，保存源SHA-256及`sourceMapping`；原片绝对PTS时间=`sourceMapping.originSeconds+frame/fps`（含容器起始时间）；VFR代理可能重采样，估速和触拍必须保留原PTS，不把代理帧当原始精度。
 
-暂停／步进使用FFmpeg精确解码帧并叠加正式透明PNG；播放由浏览器视频帧回调实时合成，不预渲染整片。内部跳剪可能短暂停顿；编码音画在实际导出后验收，导出要求与agent主动导出条件见[导出与边界](#导出与边界)。Source播放完整代理及原声、无图层；Edited播放当前视图。
+主剪辑器暂停／步进使用FFmpeg精确解码帧并叠加正式透明PNG；播放由浏览器视频帧回调实时合成，不预渲染整片。内部跳剪可能短暂停顿；编码音画在实际导出后验收，导出要求与agent主动导出条件见[导出与边界](#导出与边界)。Source播放完整代理及原声、无图层；Edited播放当前视图。
 
 ## 剪辑计划
 
@@ -99,7 +115,7 @@ UI/CLI同路输出H.264/AAC MP4：精准取帧、同源图形、统计淡变、�
 
 进度条按已处理时间线帧数显示连续百分比，不按片段数平分；合成和编码边读边做；核验与保存完成才到100%。失败保留错误与本次未完成文件，不显示完成。
 
-最终渲染只读`originalPath`，先逐源核对SHA-256；原片缺失或替换立即报错，绝不回退代理。原始像素直接按目标尺寸采样，预览画布只定义布局，较小代理不限制高分辨率输出；原始解码与正式图层合成通过raw YUV流进入单一H.264编码器；每次最多一个源解码进程，PCM以最长10秒为界，不随片段数量增长，无有损逐段中间片或整场无损缓存。音频按累计时间线边界取整到样本，剪口淡变、静音和hold拼接后只编码一次AAC；最终fps只换算一次，尾音裁补到实际输出时长。实时预览仍读代理。
+最终渲染只读`originalPath`，先逐源核对SHA-256；原片缺失或替换立即报错，绝不回退代理。原始像素直接按目标尺寸采样，预览画布只定义布局，较小代理不限制高分辨率输出；原始解码与正式图层合成通过raw YUV流进入单一H.264编码器；每次最多一个源解码进程，PCM以最长10秒为界，不随片段数量增长，无有损逐段中间片或整场无损缓存。音频按累计时间线边界取整到样本，剪口淡变、静音和hold拼接后只编码一次AAC；最终fps只换算一次，尾音裁补到实际输出时长。实时预览读已验证的工作路径。
 
 成功保留最终MP4、project-snapshot.json、export.json（含源身份、累计样本数和资源上界）；仅移除本次同一成片的暂存副本。失败保留本次诊断文件，不清理其他导出或工作区。
 

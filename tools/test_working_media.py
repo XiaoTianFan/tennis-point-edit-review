@@ -10,7 +10,7 @@ import threading
 import unittest
 from tools.test_local_editor import sample, SCRIPTS
 from working_media import working_size, within_budget
-from local_media import prepare_media, export_video, export_settings, run, source_settings
+from local_media import direct_media, prepare_media, export_video, export_settings, run, source_settings
 from local_editor import initialize, make_server
 from source_inspect import sample as inspect_source
 from frame_evidence import evidence as inspect_movement
@@ -47,6 +47,89 @@ class WorkingSizeTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('ffmpeg'), 'FFmpeg required')
 class WorkingMediaIntegrationTests(unittest.TestCase):
+    def test_direct_open_gop_index_copy_keeps_packets_and_original_binding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, dest = root/'open.mp4', root/'indexed.mp4'
+            run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=30',
+                 '-f','lavfi','-i','sine=frequency=501','-t','4','-c:a','aac','-c:v','libx264',
+                 '-x264-params','open-gop=1:keyint=24:scenecut=0','-movflags','+faststart',source])
+            before = identity(source)
+            with self.assertRaisesRegex(ValueError, 'non-IDR'):
+                direct_media(source)
+            with self.assertRaisesRegex(ValueError, 'new MP4'):
+                direct_media(source, seek_copy=source)
+            asset = direct_media(source, seek_copy=dest)
+            self.assertEqual(Path(asset['originalPath']), source)
+            self.assertEqual(Path(asset['path']), dest)
+            self.assertEqual(asset['reviewIndex']['kept'], 1)
+            self.assertEqual(asset['reviewIndex']['originalEntries'], 5)
+            self.assertEqual(asset['reviewIndex']['sha256'], identity(dest)['sha256'])
+            self.assertEqual(identity(source), before)
+            def packets(path):
+                return run(['ffprobe','-v','error','-show_packets','-show_data_hash','sha256',
+                            '-show_entries','packet=stream_index,pts,dts,size,pos,data_hash',
+                            '-of','compact',path])
+            self.assertEqual(packets(source), packets(dest))
+            self.assertEqual(direct_media(dest)['timing'], 'cfr-original')
+
+    def test_direct_zero_origin_cfr_does_not_make_a_proxy(self):
+        from prepare_review import prepare
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            media = root / 'match.mp4'
+            output = root / 'match.media.json'
+            run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=30000/1001',
+                 '-f','lavfi','-i','sine=frequency=510:sample_rate=44100','-t','4',
+                 '-c:v','libx264','-bf','2','-c:a','aac',media])
+            before = identity(media)
+            asset = direct_media(media, output)
+            self.assertEqual(set(root.iterdir()), {media, output})
+            self.assertEqual(asset['path'], asset['originalPath'])
+            self.assertEqual(asset['timingAudit']['fittedRates'], ['30000/1001'])
+            self.assertTrue(asset['hasAudio'])
+            self.assertEqual(asset['frames'], 120)
+            with self.assertRaises(ValueError):
+                direct_media(media, output)
+            p = sample(root)
+            p.update(fps=asset['fps'], assets=[dict(id='src', metadata=output.name)])
+            p['review']['rows'] = []
+            plan, _, _ = prepare(p, root)
+            project = initialize(plan, root / 'project', root)
+            result = export_video(project, root / 'output', user_requested=True)
+            self.assertEqual(result['frames'], 60)
+            self.assertEqual(identity(media), before)
+            asset['sourceIdentity']['sha256'] = '0'*64
+            p['assets'] = [dict(id='src', **asset)]
+            with self.assertRaisesRegex(ValueError, 'Direct source changed'):
+                initialize(p, root / 'changed')
+
+    def test_direct_rejects_rate_lookalike_and_irregular_clocks(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            media = root / 'sample.mp4'
+            output = root / 'sample.media.json'
+            run(['ffmpeg','-v','error','-f','lavfi','-i','color=s=320x180:rate=30',
+                 '-t','1','-c:v','libx264',media])
+            self.assertFalse(direct_media(media)['hasAudio'])
+            import local_media
+            def fake_pts(args):
+                if 'packet=pts,size,pos,flags' in args:
+                    lines = run(args).splitlines()
+                    field, rest = lines[10].split('|', 1)
+                    lines[10] = f'pts={int(field.split("=")[1])+9}|{rest}'
+                    return '\n'.join(lines)
+                return run(args)
+            with patch.object(local_media,'run',fake_pts), self.assertRaisesRegex(ValueError, 'exact CFR'):
+                direct_media(media, output)
+            var = root/'variable.mp4'
+            run(['ffmpeg','-v','error','-i',media,'-vf',r'select=not(eq(n\,11))',
+                 '-fps_mode','vfr','-c:v','libx264',var])
+            with self.assertRaises(ValueError):
+                direct_media(var, output)
+            self.assertFalse(output.exists())
+
     def test_capped_analysis_native_roi_and_original_export(self):
         from PIL import Image
         with tempfile.TemporaryDirectory() as directory:

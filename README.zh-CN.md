@@ -1,19 +1,53 @@
-# Tennis Match Edit · 网球逐分精剪、计分与复核
+# Courtside · 网球视频教练与逐分剪辑
 
-显式启用的[可选视觉证据管线](skills/tennis-point-edit-review/references/optional-vision.md)
-可在有界窗口生成球、球场与落点候选，并交接现有 Courtside/Edit。
-默认 agent 主导路线继续保留；不自动整场判分或判线。参见
-[组件研究](docs/cv-component-research.md)与[首轮实验报告](docs/cv-research-milestone.md)。
+**看清改变回合的那一拍。** 先用原声和画面理解攻守变化，再把判断连到原片、对照分和可以记分的练习。可随时回到同一工程核分、修剪和导出。
 
-[English](README.md) · [技能入口](skills/tennis-point-edit-review/SKILL.md) · [演示图库](docs/gallery.md) · [账户同步](docs/synchronization.md)
+[English](README.md) · [技能入口](skills/tennis-point-edit-review/SKILL.md) · [试用两段合成练习](https://courtside-match-lab.vercel.app/) · [演示图库](docs/gallery.md) · [账户同步](docs/synchronization.md)
 
-把网球录像整理为逐分精剪、可追溯计分、少量必要复核以及五页技术统计。原片取证、判断、剪辑与检查由 agent 承担，避免把技术统计变成用户逐字段填写的任务。
+![逐拍复盘、时间线和三维估计](docs/images/coach-replay.png)
 
-![虚构数据演示：计分板、发球速度和说明](docs/images/scoreboard.png)
+这里使用虚构球员、程序生成的练习和脚本数据。演示已做好分析，无需上传个人视频。
 
-所有截图使用虚构选手、合成事件与程序绘制球场，不含真实比赛视频或个人资料；显示球速也是演示值。
+## 从一个比赛问题开始
 
-## 工作流
+> 我穿蓝衣发球。对方怎样接发会让我退到场外？请各找一分成功和失败的应对，给我一组周六可以记分的练习。
+
+助手先[直接观看视频并听原声](skills/tennis-point-edit-review/references/native-review.md)。从成败两面找可比的来球，给证据、分母和其他解释，再提出可以复测的建议。单分能说明一个选择，不能独自证明稳定弱点。只有精确取时、辨认小球或解决冲突需要时才做局部量测。模型及音视频读取能力由运行环境提供。参见[教练方法](skills/tennis-point-edit-review/references/coaching.md)。
+
+| 工作台 | 试一试 |
+|---|---|
+| 回放 | 点落地声或触球时刻，旋转估计球路，对照过网余量。 |
+| 球场标定 | 拖动交点、网柱、网带，换镜头后重新检查。 |
+| 分析 | 按人和阶段筛选，从热区与矩阵回到原分，查看压力转移、有效次数与整分得分率。 |
+| 对照 | 对齐两次触球，比较站位、落地前后用时及后续处理。 |
+| 球员 | 跨场复用私人档案 ID，按对手看趋势，设计能计分的练习。 |
+| 剪辑 | 核分、调整剪口、重新排序或导出代表分。剪辑和教练页都能切换比赛。 |
+
+完整轨迹依据不足时，部分高度仍可能有条件区间。镜头运动、遮挡和时钟冲突也可能让它保持未知。画面读数、估计值和正式判断分开保存。详见[研究依据](docs/coach-research.md)、[实测与验证](docs/coach-evaluation.md)和[量测条件](skills/tennis-point-edit-review/references/coach-measurements.md)。
+
+## 本地试用
+
+建议 Python 3.12、Node 22、FFmpeg 和 ffprobe。在仓库根目录生成三次练习，再运行屏幕给出的启动命令。
+
+```sh
+python -m pip install -r requirements-dev.txt
+python demo/coach_demo.py outputs/practice
+```
+
+使用自己的视频时，助手可以根据[逐分与逐拍记录](skills/tennis-point-edit-review/references/coach-record.md)建工程。只有一分的兼容 MP4 可以先打开空白标注层。
+
+```sh
+cd skills/tennis-point-edit-review
+python scripts/coach.py ../../outputs/first start /path/to/rally.mp4 --one-point --language zh-CN
+python scripts/local_editor.py serve ../../outputs/first --library ../../outputs/history.sqlite3
+```
+
+保存到技能目录外。追加 `--also 工程目录` 可以同时打开多场。历史库可选，点击「存入历史」才记入。换电脑可以用[工程 JSON 配对原片](skills/tennis-point-edit-review/references/coach-record.md#换电脑继续编辑)，也可以单独交付回放、标注成片、训练简报或表格。交互演示的制作方法见[静态构建](demo/lab/README.md)。
+
+## 全场剪辑与计分
+
+![计分板、球速和说明的合成示例](docs/images/scoreboard.png)
+
 
 仅有剪辑渲染成片时，可用[剪口重建](skills/tennis-point-edit-review/references/rendered-video.md)确定性扫描已有剪口候选并保留全片，重建可编辑片段；剪口不自动等于一分。逐分片段形成后，agent判赢家前先备好[首次标注HTML或工作台](skills/tennis-point-edit-review/references/initial-labeling.md)。默认agent主导；用户选择人工先行时，可自行从零填写，再交回完整或部分答案。初始页与后续必要疑点子集分别保留版本及草稿。
 
@@ -59,9 +93,9 @@ python tools/validate.py
 npm run check:adapters
 ```
 
-工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.11.13-v27.1**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
+工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.13-v28.0**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
 
-此版本合并本地端点检查、视觉证据与集成复核改进，以及云端v27.0发球估速流水线；保留范围和验证边界见[集成记录](docs/v27-integration.md)。
+上版合并本地端点检查、视觉证据与集成复核改进，以及云端v27.0发球估速流水线；保留范围和验证边界见[集成记录](docs/v27-integration.md)。
 
 新版[完整估速架构](skills/tennis-point-edit-review/references/serve-speed-pipeline.md)增加抛球/触拍/飞行联合重建、源/捕获双时钟、完整3D路径积分和[条件模型区间](skills/tennis-point-edit-review/references/serve-speed-uncertainty.md)。[API指南](skills/tennis-point-edit-review/references/serve-speed-joint-api.md)区分已实现助手与仍需实际取证的标定、追踪、渲染适配；合成数值验证不等于雷达精度。
 

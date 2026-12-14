@@ -125,7 +125,10 @@ export class Timeline {
       const block = el("div", null, { class: "clip-block", "data-clip": c.id, draggable: "true", tabindex: "0", role: "button", "aria-label": t("clipName", {name: c.pointId ?? c.label ?? c.id}) });
       block.style.left = c.startFrame * this.px + "px";
       block.style.width = length(c) * this.px + "px";
-      const img = el("img", null, { src: this.url(`/api/frame?asset=${c.assetId}&frame=${c.inFrame}`), alt: "", loading: "lazy" });
+      const url=this.url(`/api/frame?asset=${c.assetId}&frame=${c.inFrame}`,'thumbnail');
+      const img = el("img", null, { alt: "", loading: "lazy" });
+      if(typeof url==='string')img.src=url;
+      else if(url)url.then(src=>{if(src&&img.isConnected)img.src=src;},()=>{});
       block.append(img, el("span", c.pointId ?? c.label ?? c.id, { class: "clip-caption" }));
       block.onpointerdown = e => {
         block.draggable = !(e.ctrlKey || e.metaKey || e.shiftKey);

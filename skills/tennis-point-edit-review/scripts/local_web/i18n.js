@@ -1,5 +1,7 @@
 // UI-only language state. Project content and protocol values are never translated.
 export const messages = {
+  chooseProject:['Match project','比赛工程'],projectChanged:['Project changed. Check your edits.','工程已切换，请检查修改。'],
+  changingProject:['Opening match…','正在打开比赛…'], finishAction:['Please finish the current edit first.','请先完成本次操作。'],
   timelineView: ['Timeline view', '时间线视图'],
   fullTimeline: ['Full edit', '完整全片'],
   reviewTimeline: ['Review only', '仅复核'],

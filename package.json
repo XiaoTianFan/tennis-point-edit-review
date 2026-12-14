@@ -2,7 +2,7 @@
   "name": "tennis-match-edit",
   "version": "0.1.0",
   "private": true,
-  "description": "Evidence-based tennis editing agent skill and reproducible UI demonstrations",
+  "description": "Local tennis coaching, shot review and match editing agent skill",
   "license": "MIT",
   "scripts": {
     "demo:data": "python demo/build_mock.py",
@@ -10,6 +10,7 @@
     "demo:capture": "npm run demo:build && node demo/capture.cjs",
     "check": "python tools/validate.py",
     "check:adapters": "node --test tools/premiere-adapters.test.cjs",
+    "check:coach": "python -m unittest tools.test_coach tools.test_coach_measure tools.test_coach_streak tools.test_coach_doubles tools.test_coach_pan tools.test_coach_steps tools.test_coach_second tools.test_coach_practice tools.test_coach_anticipation tools.test_coach_zones tools.test_coach_study tools.test_coach_transfer && node --test tools/coach-stats.test.mjs",
     "check:local": "python -m unittest tools.test_local_editor && node --test tools/local-editor.test.cjs"
   },
   "devDependencies": {

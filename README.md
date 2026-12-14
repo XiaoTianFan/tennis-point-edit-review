@@ -1,16 +1,75 @@
-# Tennis Match Edit
+# Courtside · Tennis video coach and editor
 
-**A reusable agent skill for turning tennis recordings into point-by-point edits,
-auditable scoring, and compact match statistics.**
+**Find the ball that changed the rally.** Ask your agent to watch the point
+with its original sound, compare the plays where you kept or lost the
+initiative, and turn that evidence into a practice plan. Review the calls,
+edit the footage or keep a private history on your computer.
 
-[中文说明](README.zh-CN.md) · [Skill entry](skills/tennis-point-edit-review/SKILL.md) · [Gallery](docs/gallery.md) · [Account sync](docs/synchronization.md)
+[中文说明](README.zh-CN.md) · [Skill entry](skills/tennis-point-edit-review/SKILL.md) · [Try two synthetic studies](https://courtside-match-lab.vercel.app/) · [Gallery](docs/gallery.md) · [Account sync](docs/synchronization.md)
+
+![Courtside replay showing a generated practice serve, ball path, audio and conditional 3D flight](docs/images/coach-replay.png)
+
+All examples here use scripted practice data and generated court graphics.
+The hosted demo starts with pre-analysed drills. It does not require an upload.
+
+## Start with a question
+
+> I'm serving in the blue shirt. After which returns do I get stuck behind the baseline?
+> Show one successful adjustment and one miss. Give me a drill I can score on Saturday.
+
+A single exchange can support a specific observation. For a pattern, compare
+similar opportunities, include counterexamples, name the denominator and
+separate outcomes from interpretations. The [agent guide](skills/tennis-point-edit-review/references/coaching.md)
+starts with [direct video and audio](skills/tennis-point-edit-review/references/native-review.md).
+The host supplies the model and media access. The local app lets you inspect, correct and reuse its observations.
+Precise timing, small marks or conflicting cues can justify a targeted check.
+
+| In the workbench | What to try |
+|---|---|
+| Replay | Follow a contact, jump to a sound, rotate the estimated flight or compare height with the net. |
+| Court map | Drag intersections, posts and tape controls. Check the fit and the camera before adopting it. |
+| Analysis | Select a player and phase. Link a court region or matrix cell to a rally. See where pressure shifted and how often the point was won. |
+| Compare | Align two clips at contact. Compare the receiver's starting position, time before and after the bounce and the ball that followed. |
+| Players | Reuse private player IDs across matches, filter trends by opponent and turn a question into a scored practice plan. |
+| Edit | Check point ownership, trim and reorder clips, undo a change or export selected points. The match selector works here and in Coach. |
+
+A height range can survive when a full trajectory fails. Camera motion,
+occlusion and inconsistent times can also leave either unknown. Broadcast
+readings, speed estimates and review decisions are separate. See the
+[design and sources](docs/coach-research.md), [test results](docs/coach-evaluation.md)
+and [measurement rules](skills/tennis-point-edit-review/references/coach-measurements.md).
+
+## Run a local study
+
+For the full set of checks, use Python 3.12, Node 22, FFmpeg and ffprobe.
+From a clone, generate three tiny practice sessions, then run the command
+printed by the script.
+
+```sh
+python -m pip install -r requirements-dev.txt
+python demo/coach_demo.py outputs/practice
+```
+
+For your own footage, an agent can prepare the [point and shot record](skills/tennis-point-edit-review/references/coach-record.md).
+To open a compatible, single-point MP4 with a blank observation layer, start here.
+
+```sh
+cd skills/tennis-point-edit-review
+python scripts/coach.py ../../outputs/first start /path/to/rally.mp4 --one-point --language en
+python scripts/local_editor.py serve ../../outputs/first --library ../../outputs/history.sqlite3
+```
+
+Use a separate work directory outside the installed package for real matches.
+Repeat `--also PROJECT_DIR` to switch between studies. The history file is optional.
+Only Save to history publishes a study into that library. The [portable project](skills/tennis-point-edit-review/references/coach-record.md#换电脑继续编辑)
+reopens against the same MP4 on another machine. A read-only replay,
+annotated MP4, coaching brief or CSV can travel separately.
+For a self-hosted interactive review see the [static build](demo/lab/README.md).
+
+## Full match editing
 
 ![Scoreboard, serve speed and note templates with fictional data](docs/images/scoreboard.png)
 
-*Every screenshot uses fictional Player A / Player B data and a generated court
-illustration. No match footage, player identities or measured serve speeds are included.*
-
-## What it does
 
 - Cuts individual points while keeping the first dead ball and necessary reactions.
 - Separates visual outcome, adopted ruling, rules-based score and onsite notation.
@@ -18,17 +77,17 @@ illustration. No match footage, player identities or measured serve speeds are i
 - Provides full/review timeline toggles with one integrated local answer list; external editors use offline HTML.
 - Derives five statistics pages from point and shot events, including FH/BH outcomes,
   independent UE/FE classification, and movement counts **within UE**.
-- Estimates launch speed for every included serve, then adds post-contact speed labels.
+- Checks every included serve for launch speed and keeps unsupported readings unknown.
 - Reuses the navy/lime scoreboard, review labels, notes and statistics templates.
 - Exports identity-bound originals through one H.264/AAC encode; precision checks use native ROI pixels and original PTS.
 - Reclaims newly owned procedural images after persisted observations and key-evidence promotion through the [stage-cache lifecycle](skills/tennis-point-edit-review/references/stage-cache.md).
 
 Rendered edits without a source timeline can use [deterministic seam reconstruction](skills/tennis-point-edit-review/references/rendered-video.md)
 to propose editable clip ranges while preserving every frame. Cut detection is
-separate from tennis point recognition; invisible edits and ambiguous transitions
+separate from tennis point recognition. Invisible edits and ambiguous transitions
 still require inspection. Before outcome recognition, the skill prepares an
 [initial labeling surface](skills/tennis-point-edit-review/references/initial-labeling.md).
-The default is agent-dominant work; human-first mode lets you start manually in
+The agent can label points first. You can also begin in
 offline HTML or the local workbench and hand back complete or partial answers.
 
 An explicitly selected [optional vision pilot](skills/tennis-point-edit-review/references/optional-vision.md)
@@ -56,9 +115,9 @@ explicit confirmation, including in continuous mode. The [cleanup workflow](skil
 preserves original media, the final video, statistics, the reopenable project and
 its dependencies, and all skill content; it verifies integrity and reports net freed space.
 
-Current skill revision: **2026.11.13-v27.1**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
+The current skill is **2026.12.13-v28.0**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
 
-This release combines the local endpoint/vision/review improvements with the cloud v27.0 serve-speed pipeline. The [integration record](docs/v27-integration.md) describes the retained behavior and validation boundaries.
+The previous release combined the local endpoint/vision/review improvements with the cloud v27.0 serve-speed pipeline. The [integration record](docs/v27-integration.md) describes the retained behavior and validation boundaries.
 
 The [comprehensive serve-speed architecture](skills/tennis-point-edit-review/references/serve-speed-pipeline.md) adds joint toss/contact/flight reconstruction, separate source/capture clocks, full 3D path integration and [conditional uncertainty](skills/tennis-point-edit-review/references/serve-speed-uncertainty.md). The [API guide](skills/tennis-point-edit-review/references/serve-speed-joint-api.md) distinguishes implemented helpers from reviewed camera/tracking/render adapters. Synthetic recovery tests demonstrate numerical behavior, not radar accuracy.
 
@@ -112,7 +171,7 @@ workflow Skill, then select it from **My Skills**. A generic skill installation
 does not install ChatCut's editing capabilities: actual editing needs a connected
 video editor, media access and visual inspection.
 
-Example request:
+For a full match you might ask the agent to use your chosen editor.
 
 > Use the skill at `<skill-folder>/SKILL.md` to edit `<source-video>` in Premiere Pro.
 
@@ -137,7 +196,7 @@ tools/                          Validation, packaging and conflict-aware snapsho
 
 ## Reproduce the demonstrations
 
-Python 3.10+ and Node.js 20+ are used for repository maintenance.
+Continuous integration uses Python 3.12 and Node 22. Install FFmpeg and ffprobe before running the tests.
 
 ```sh
 python -m pip install -r requirements-dev.txt
@@ -146,6 +205,8 @@ npm run demo:build
 npm run demo:capture
 python tools/validate.py
 npm run check:adapters
+npm run check:local
+npm run check:coach
 ```
 
 The renderer compiles the **actual JSX templates**, with a fixed preview frame.
@@ -168,10 +229,7 @@ ChatCut or push to GitHub. See [the synchronization guide](docs/synchronization.
 
 ## Scope and limits
 
-Designed for singles: regular/short sets, advantage/no-ad, timed play and point
-tiebreaks. Doubles requires explicit rule and service-order adaptation.
-Scoring and stroke classifications require source evidence; estimated serve
-launch speeds are not radar measurements. Unknown observations remain unknown.
+Match scoring covers singles with regular or short sets, advantage or no-ad, timed play and point tiebreaks. Coaching also supports fixed doubles teams with individual shot ownership. Adapt formal doubles rules and service order explicitly. Check score and stroke evidence in the source. Estimated launch speeds can differ from radar readings.
 
 ## Contributing and license
 

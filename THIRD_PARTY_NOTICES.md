@@ -26,3 +26,15 @@ terms; a public download link does not establish redistribution permission.
 OpenCV, NumPy, PyAV and optional PyTorch remain external dependencies. Research
 references and inspected versions are documented in docs/cv-component-research.md.
 
+
+## Coaching and the optional browser build
+
+The local calculations use NumPy, SciPy and, for certain camera and ball tasks, OpenCV.
+The optional browser build installs [Pyodide](https://github.com/pyodide/pyodide)
+and [Mediabunny](https://github.com/Vanilagy/mediabunny). It copies notices,
+licence texts, upstream source references and the installed package notices into
+each generated site. See [the build guide](demo/lab/README.md) and
+[browser notices](demo/lab/notices.txt). None of the optional browser binaries
+are distributed in the skill folder. The [research notes](docs/coach-research.md)
+and [evaluations](docs/coach-evaluation.md) identify external research and tests.
+All examples in this repository use generated media and fictional names.

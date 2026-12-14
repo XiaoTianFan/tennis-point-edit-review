@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026.12.13-v28.0
+
+- Start with the player's question and a direct audiovisual review. Load the relevant coaching, scoring, measurement or editing guide only as needed.
+- Add an editable shot ledger with stable source times, audio cues, partner identities, split evidence for calls and score graphics, pressure, movement and uncertainty.
+- Link video, perspective, overhead, elevation, net and contact ranges. Add manual court controls, camera checks, sparse supports and optional numerical measurements.
+- Trace whole rallies, compare aligned clips, inspect region matrices and export shot, point and movement tables. Keep review outcomes, broadcasts and charts separate.
+- Keep profiles, retests and practice plans in a private library. Switch among explicitly opened projects, take a portable copy or export a read-only review or progressive film.
+- Add a private pre-impact dataset with a separate answer key. Exercise timing, linkage, camera, synthetic ground truth, exclusion rules and export boundaries.
+- Include an optional browser build and two generated studies. Preserve the match-edit workflow, formal score and speed checks and all seven overlay templates.
+
 ## 2026.11.13-v27.1
 
 - Integrate the v27.0 joint serve-speed pipeline with the complete v26.1–v26.9 local development history, retaining endpoint audits, bounded working media, optional vision observations, integrated point/event review and temporal-routing experiments.

@@ -1,0 +1,14 @@
+Courtside. See the project's MIT licence. The studies have separate source credits under Sources in the review.
+
+Pyodide 0.29.3, Mediabunny 1.66.7 and its AAC encoder are distributed unmodified under MPL-2.0.
+https://github.com/pyodide/pyodide/tree/0.29.3
+https://github.com/Vanilagy/mediabunny/tree/v1.66.7
+Their corresponding source and build scripts are freely available at the links above. A copy of the licence is included in MPL-2.0.txt.
+The optional AAC extension uses the unmodified FFmpeg AAC encoder under the GNU LGPL v2.1 or later.
+https://github.com/FFmpeg/FFmpeg/tree/60a2818f76dcd1fee3155b1791304af104a0fc1b
+Build instructions and license are included below. To substitute your own build, serve the replacement at audio.mjs.
+The Python runtime includes the standard library, SQLite and numerical packages from the corresponding Pyodide distribution.
+https://github.com/python/cpython/blob/3.13/LICENSE
+https://sqlite.org/copyright.html
+https://github.com/OpenMathLib/OpenBLAS/blob/v0.3.26/LICENSE
+https://github.com/opencv/opencv/blob/4.11.0/LICENSE

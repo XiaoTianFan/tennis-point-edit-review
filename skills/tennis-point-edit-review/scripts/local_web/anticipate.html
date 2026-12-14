@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';media-src blob:;script-src 'unsafe-inline';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>Courtside / Read the ball</title>
+<style>
+__COURT__
+__SHEET__
+main{width:min(1740px,100%);padding:0 15px 20px;margin:auto}
+article{display:grid;grid-template-columns:minmax(0,1.94fr) minmax(315px,1fr);gap:11px}
+section,aside,fieldset{min-width:0}
+aside{display:grid;gap:10px;align-content:start;padding:10px;background:var(--panel);border:1px solid var(--line)}
+#picture{position:relative;background:#06090a;display:grid;align-items:center;justify-items:center;aspect-ratio:16/9;overflow:hidden}
+video{width:100%;height:100%;position:absolute;object-fit:contain}
+#play{position:relative;padding:0;width:52px;height:44px;display:grid;place-items:center}
+#play svg{width:22px;height:22px}
+#bar{background:var(--line);height:4px;overflow:hidden;margin:8px 0}
+#fill{height:100%;width:0;background:var(--lime)}
+#watch{justify-content:space-between}
+p{color:#c1c9c8;margin:4px 0}
+#title{font-size:16px;margin:0}
+#help{font-size:12px;margin-bottom:9px}
+fieldset{border:none;padding:0;margin:0}
+.options{display:grid;gap:4px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#guess:has(:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+#confidence,#action{grid-template-columns:repeat(4,minmax(0,1fr))}
+.options button{padding-inline:4px}
+label{display:grid;gap:4px;min-width:0;color:#c1c9c8}
+textarea{width:100%;min-height:52px;resize:vertical}
+#notice,#count{color:var(--lime)}
+#intro,#end{max-width:560px;margin:5vh auto;display:grid;gap:10px;padding:13px;background:var(--panel);border:1px solid var(--line)}
+#intro p,#intro h1{margin:0}
+footer{justify-content:space-between}
+#count{font:13px var(--mono)}
+#final{color:var(--lime)}
+@media(max-width:940px){
+ main{padding:0 8px 20px}article{grid-template-columns:minmax(0,1fr);gap:8px}aside{padding:8px;gap:9px}
+ #play{width:44px;height:40px}#watch small{max-width:65%}
+ #intro,#end{margin:14px auto}
+}
+@media(min-width:651px) and (max-width:940px){header{margin-inline:-8px}}
+@media(max-width:460px){#action{grid-template-columns:repeat(3,minmax(0,1fr))}#action button:last-child{grid-column:1/-1}}
+
+</style>
+<main>
+  <header><b>COURTSIDE <i>/</i> <span id="brand"></span></b>
+    <div class="row"><small id="count" aria-live="polite"></small><button id="lang"></button></div>
+  </header>
+  <section id="intro">
+    <h1 id="welcome"></h1>
+    <p id="goal"></p><p id="protocol"></p>
+    <label><span id="aliasName"></span><input id="alias" maxlength="80" autocomplete="off"></label>
+    <label><span id="role"></span><select id="kind"></select></label>
+    <button class="primary" id="start"></button>
+    <p id="privacy"></p>
+  </section>
+  <article hidden>
+    <section>
+      <h1 id="title"></h1>
+      <p id="help"></p>
+      <div id="picture">
+        <video muted playsinline preload="auto"></video>
+        <button class="primary" id="play" aria-label="Play">
+          <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M9 4 L32 18 L9 32 Z" fill="currentColor"/></svg>
+        </button>
+      </div>
+      <div id="bar"><div id="fill"></div></div>
+      <div id="watch" class="row"><small id="last"></small><button id="repeat" disabled></button></div>
+    </section>
+    <aside>
+      <fieldset id="prediction"><legend></legend><div id="guess" class="options"></div></fieldset>
+      <fieldset id="certainty"><legend></legend><div id="confidence" class="options"></div></fieldset>
+      <fieldset id="movement"><legend></legend><div id="action" class="options"></div></fieldset>
+      <label><span id="cueLabel"></span><textarea id="cue" maxlength="300"></textarea></label>
+      <button class="primary" id="lock"></button>
+    </aside>
+  </article>
+  <section hidden id="end">
+    <h1 id="thanks"></h1>
+    <p id="send"></p>
+    <button class="primary" id="save"></button>
+    <small id="final"></small>
+  </section>
+  <div id="notice" role="status"></div>
+  <footer><small id="local"></small><small id="attempts"></small></footer>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<!-- CLIPS -->
+<script>
+'use strict';
+const o=k=>document.getElementById(k),spec=JSON.parse(o('data').textContent);
+const video=document.querySelector('video'),board=document.querySelector('article');
+let index=0,lang=spec.language,url,choice={},playing=false,viewed=0,started=false,dirty=false,replays=0;
+const payload={schema:spec.schema,batch:spec.batch,reader:'',kind:'',entries:{}};
+const l=(a,b)=>lang==='en'?a:b;
+const text=(k,val)=>o(k).textContent=val;
+function words(){
+  return {deep:l('Deep','深区'),other:l('Shorter','偏浅'),left:l('Left','左'),right:l('Right','右'),centre:l('Centre','中间'),
+    T:l('T','内角'),middle:l('Middle','中路'),wide:l('Wide','外角'),'?':l('Unsure','不确定'),
+    wait:l('Wait','等待'),step:l('Small adjustment','小步调整'),advance:l('Move in','进场'),retreat:l('Drop back','后撤'),
+    coverLeft:l('Cover left','守左'),coverRight:l('Cover right','守右')};
+}
+function question(){
+  const prompts={
+    depth:[l('Will it land deep?','会落在深区吗？'),
+      l('Deep means an in-court bounce at least 9.14 m beyond the net, in the last 2.75 m before the baseline.','深区为界内距网至少 9.14 米，约底线前最后 2.75 米。')],
+    lane:[l('Which lane will it land in?','落在哪一带？'),
+      (spec.doubles?l('Doubles','双打'):l('Singles','单打'))+l(' · Split the court into thirds. Left and right follow the screen.',' · 横向三等分，左右按画面。')],
+    serve:[l('Where will the serve land?','发球会落在哪里？'),
+      l('Split the service box into thirds, from the centre line to the singles sideline.','从发球中线到单打边线，将发球区等分为内、中、外三带。')]
+  };
+  return prompts[spec.task];
+}
+function choices(k,list){
+  const target=o(k);target.replaceChildren();
+  for(const [v,label] of list){
+    const n=document.createElement('button');n.textContent=label;
+    n.setAttribute('aria-pressed',String(choice[k]===v));
+    n.onclick=()=>{
+      if(k==='guess'&&v!==choice.guess)delete choice.confidence;
+      choice[k]=v;
+      if(choice.guess==='?')choice.confidence=null;
+      for(const [i,b] of Array.from(target.children).entries())b.setAttribute('aria-pressed',String(v===list[i][0]));
+      if(k==='guess')certainty();
+      text('notice','');enable();
+    };
+    target.append(n);
+  }
+}
+function certainty(){choices('confidence',[[.5,'50%'],[.7,'70%'],[.9,'90%'],[null,l('Skip','跳过')]]);}
+function enable(){
+  const ready=viewed>0&&!playing;
+  o('lock').disabled=!ready||!choice.guess||!choice.action||choice.confidence===undefined;
+  for(const k of ['prediction','certainty','movement'])o(k).disabled=!ready||
+    (k==='certainty'&&(!choice.guess||choice.guess==='?'));
+  o('cue').disabled=!ready;o('repeat').disabled=!ready;
+  text('attempts',l('Replays in this round · ','本轮重看次数 · ')+replays);
+  text('last',playing?l('Watch the whole court.','请看全场。'):viewed?
+    l('Stopped at the last available image.','已停在最后一个可见画面。'):l('Play once before answering.','请先看一遍。'));
+}
+function language(){
+  document.documentElement.lang=lang;
+  text('lang',l('中文','English'));text('brand',l('READ THE BALL','预判训练'));
+  text('aliasName',l('Your alias','代号'));text('role',l('Reading as','身份'));
+  const role=o('kind').value||'player';
+  o('kind').replaceChildren(...[['player',l('Player','球员')],['coach',l('Coach','教练')],['model',l('Model','模型')]].map(([v,s])=>new Option(s,v)));
+  o('kind').value=role;
+  text('welcome',l('What happens next?','接下来会怎样？'));
+  text('goal',l('Predict the next landing at the cut. Choose your first move as receiver. Left and right follow the screen.','在截断处判断这一拍的首落点，再选接球时的第一步。左右按画面。'));
+  text('protocol',l('Answer independently after one viewing. Replays are counted. You can choose Unsure. Answers lock.','请独立完成。正式比较时只看一遍，重看会计数。没把握可选不确定。进入下一题后不能修改。'));
+  text('start',l('Start','开始')+' · '+spec.order.length);
+  text('privacy',l('Offline · Save before closing. Familiar clips count as practice.','离线 · 关闭前下载。看过的球只作练习。'));
+  text('local',l('Local session','本地训练'));
+  text('save',l('Download answers','下载答案'));
+  text('thanks',l('Your choices are recorded.','选择已记录。'));
+  text('send',l('Save the file for separate scoring. Keep it private until everyone has answered.','下载文件，待所有人独立作答后再评分。'));
+  text('repeat',l('Replay','重看'));o('play').setAttribute('aria-label',l('Play','播放'));
+  text('lock',index===spec.order.length-1?l('Lock & finish','确认并完成'):l('Lock & continue','确认并继续'));
+  const [title,help]=question();text('title',title);text('help',help);
+  for(const [k,label] of [['prediction',l('First bounce','首落点')],['certainty',l('How confident?','把握有多大？')],['movement',l('Your first move','你的第一步')]]){
+    o(k).querySelector('legend').textContent=label;
+  }
+  text('cueLabel',l('Cue or exception · optional','线索或最危险的例外 · 选填'));
+  const set=words();choices('guess',[...spec.choices,'?'].map(v=>[v,set[v]]));
+  choices('action',spec.actions.map(v=>[v,set[v]]));certainty();enable();
+}
+
+function reset(){
+  video.pause();if(url)URL.revokeObjectURL(url);
+  text('notice','');window.scrollTo(0,0);
+  if(index===spec.order.length){
+    board.hidden=true;o('end').hidden=false;
+    text('attempts','');text('final',payload.reader+' · '+index+' / '+index);return;
+  }
+  const token=spec.order[index];
+  text('count',(index+1)+' / '+spec.order.length);
+  viewed=0;playing=false;choice={};o('cue').value='';o('play').hidden=false;
+  const bytes=Uint8Array.from(atob(o('m-'+token).textContent),s=>s.charCodeAt(0));
+  url=URL.createObjectURL(new Blob([bytes],{type:'video/mp4'}));
+  video.src=url;video.muted=true;video.load();
+  o('fill').style.width=0;language();
+}
+async function play(){
+  if(playing)return;
+  playing=true;o('play').hidden=true;enable();
+  try{video.currentTime=0;await video.play();}
+  catch{playing=false;o('play').hidden=false;enable();text('notice',l('Could not play. Check AVC support.','无法播放，请确认支持 AVC。'));}
+}
+o('play').onclick=play;o('repeat').onclick=play;
+video.onended=()=>{
+  if(!playing)return;
+  if(viewed)replays++;
+  viewed++;playing=false;enable();o('fill').style.width='100%';
+};
+video.ontimeupdate=()=>{if(video.duration)o('fill').style.width=100*video.currentTime/video.duration+'%';};
+o('start').onclick=()=>{
+  if(!o('alias').value.trim()){o('alias').focus();return;}
+  payload.reader=o('alias').value.trim();payload.kind=o('kind').value;started=true;
+  o('intro').hidden=true;board.hidden=false;reset();
+};
+o('lang').onclick=()=>{lang=lang==='en'?'zh-CN':'en';language();if(index===spec.order.length)text('attempts','');};
+o('lock').onclick=()=>{
+  if(!viewed||playing||o('lock').disabled)return;
+  const response={...choice,replays:viewed-1};
+  if(o('cue').value.trim())response.cue=o('cue').value.trim();
+  payload.entries[spec.order[index]]=response;
+  dirty=true;index++;reset();
+};
+o('save').onclick=()=>{
+  if(!started||index!==spec.order.length)return;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(payload)],{type:'application/json'}));
+  a.download='choices-'+spec.batch.slice(0,8)+'-'+payload.kind+'.json';a.click();dirty=false;
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+  text('notice',l('Check that the file downloaded before closing.','关闭前请确认下载文件已保存。'));
+};
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+language();
+</script>
+</html>

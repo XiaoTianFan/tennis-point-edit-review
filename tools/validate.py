@@ -20,7 +20,7 @@ def main():
     for name in set(listed):
         if not name:continue
         p=ROOT/name
-        if not p.is_file() or p.suffix.lower() not in ('.md','.json','.py','.cjs','.js','.html','.yml','.yaml','.txt','.jsx'):continue
+        if not p.is_file() or p.suffix.lower() not in ('.md','.json','.py','.cjs','.js','.mjs','.css','.html','.yml','.yaml','.txt','.jsx'):continue
         content=p.read_text(encoding='utf-8')
         if '\ufffd' in content:bad.append(name+': damaged Unicode')
         if re.search(r'\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b',content,re.I):bad.append(name+': private identifier')

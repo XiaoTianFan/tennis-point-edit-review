@@ -1,0 +1,30 @@
+[hidden]{display:none!important}
+body{overflow-wrap:anywhere;line-height:1.4}
+header,.row,footer{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+header{justify-content:space-between;min-height:49px;border-bottom:1px solid var(--line);margin:0 -15px 12px;padding:6px 15px;background:#181d20}
+header b{font-size:19px;line-height:1.1;font-weight:600;letter-spacing:-.4px}
+header b :is(span,i){color:var(--lime);font-style:normal;font-weight:400}
+header button{min-height:30px}
+h1{white-space:normal;line-height:1.25;margin:0 0 9px}
+h2,legend{font-weight:600;font-size:14px;margin:0 0 6px;padding:0}
+small,.low{font-size:12px;color:#adb6b6}
+button,input,textarea,select{max-width:100%;min-width:0;min-height:31px}
+button{line-height:1.2;white-space:normal}
+button,select,summary{cursor:pointer}
+summary{color:var(--lime)}
+button[aria-pressed=true]{color:var(--active);border-color:var(--lime);background:var(--lime);font-weight:600}
+button[aria-pressed=true]:focus-visible{outline:2px solid var(--active);outline-offset:-4px}
+footer{color:var(--muted);margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
+@media(max-width:650px){
+ header{margin:0 -8px 8px;padding:5px 8px;gap:4px}
+ header b{font-size:16px}
+}
+@media(pointer:coarse){
+ button,select{min-height:38px}input:not([type=range]),select,textarea{font-size:16px}
+}
+@media print{
+ :root{color-scheme:light;--ink:#172124;--bg:white;--panel:#edf1f0;--muted:#424e52;--line:#bac2c2;--lime:#33421d}
+ header,header b span,header b i{background:white;color:var(--ink)}
+ main{padding:0}
+ small,.low{color:var(--muted)}
+}

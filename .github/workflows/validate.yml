@@ -21,5 +21,5 @@ jobs:
       - run: npm ci
       - run: npm run demo:build
       - run: npm run check:adapters
-      - run: node --test tools/local-editor.test.cjs
+      - run: node --test tools/local-editor.test.cjs tools/coach-stats.test.mjs
       - run: python tools/validate.py

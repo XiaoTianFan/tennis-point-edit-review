@@ -9,9 +9,9 @@ import time
 from fractions import Fraction
 from pathlib import Path
 from local_model import read, write, duration, overlay_range, validate, check_export_request
-from media_probe import identity
+from media_probe import identity, assess_timestamps
 from source_binding import mapping, unchanged
-from working_media import working_size
+from working_media import working_size, within_budget
 
 HERE = Path(__file__).resolve().parent
 
@@ -83,6 +83,80 @@ def source_settings(info):
                 audio=dict(sampleRate=int(audio['sample_rate']), channels=int(audio['channels'])) if audio else None,
                 color={k: video[k] for k in ('color_space', 'color_transfer', 'color_primaries', 'color_range') if k in video},
                 variableFrameRate=video.get('r_frame_rate') != video.get('avg_frame_rate'))
+
+
+def direct_media(source, output=None, seek_copy=None):
+    """Bind a compatible full MP4 directly. Read sample timestamps, no pixel decode.
+
+    Strict on purpose. Keep the existing media command for VFR, rotated, trimmed,
+    oversized, unsupported, or awkward-to-seek recordings.
+    """
+    if output is not None:
+        output = Path(output).resolve()
+        if output.exists() or output.suffix.lower() != '.json':
+            raise ValueError('Choose a new metadata .json path')
+    source = Path(source).resolve()
+    fingerprint = identity(source)
+    info = probe(source)
+    videos = [s for s in info['streams'] if s['codec_type'] == 'video']
+    audio = [s for s in info['streams'] if s['codec_type'] == 'audio']
+    message = 'Use the media command for this source. Direct playback requires '
+    if (source.suffix.lower() != '.mp4' or 'mp4' not in info['format']['format_name'].split(',')
+            or len(videos) != 1 or len(audio) > 1 or
+            any(s.get('codec_name') != 'aac' or s.get('channels') not in (1, 2)
+                or s.get('profile') != 'LC' for s in audio)):
+        raise ValueError(message + 'a single AVC MP4 video and optional mono/stereo AAC-LC')
+    v = videos[0]
+    settings = source_settings(info)
+    w, h = v['width'], v['height']
+    if (not within_budget(w, h) or w % 2 or h % 2 or v.get('codec_tag_string') != 'avc1'
+            or v.get('codec_name') != 'h264' or v.get('pix_fmt') != 'yuv420p'
+            or v.get('field_order') != 'progressive'
+            or v.get('sample_aspect_ratio', '1:1') not in ('1:1', 'N/A')
+            or v.get('color_transfer') in ('smpte2084', 'arib-std-b67')
+            or any('rotation' in d or 'displaymatrix' in d for d in v.get('side_data_list', []))
+            or int(v.get('tags', {}).get('rotate', 0))):
+        raise ValueError(message + 'square-pixel, unrotated, progressive SDR AVC up to 1080p')
+    if (settings['variableFrameRate'] or int(v.get('nb_frames', 0)) < 3 or
+            Fraction(info['format'].get('start_time', '-1')) != 0 or
+            any(s.get('start_pts') != 0 for s in videos + audio)):
+        raise ValueError(message + 'a full recording with zero origin and one frame rate')
+    # AVC packets can be in decode order. An MP4 sample carries its presentation
+    # time. Check the complete sorted grid, including the final sample duration.
+    from avc_seek import sync_samples, indexed_copy
+    packets = run(['ffprobe', '-v', 'error', '-fflags', '+noparse+nofillin',
+                   '-select_streams', 'v:0', '-show_entries', 'packet=pts,size,pos,flags',
+                   '-of', 'compact=p=0:nk=0', source]).splitlines()
+    fps = Fraction(settings['fps'])
+    base = Fraction(v['time_base'])
+    pts, marked, closed = sync_samples(source, packets, int(v.get('nal_length_size', 0)))
+    grid = assess_timestamps(sorted(pts), base, [fps])
+    if (grid['firstPts'] != 0 or str(fps) not in grid['fittedRates']
+            or grid['frameCount'] != int(v['nb_frames'])
+            or grid['maxGridErrorTicks'][str(fps)] != 0
+            or int(v.get('duration_ts', -1)) * base * fps != grid['frameCount']):
+        raise ValueError(message + 'one AVC sample per exact CFR presentation timestamp')
+    unchanged(fingerprint)
+    result = dict(path=str(source), originalPath=str(source), frames=grid['frameCount'],
+                  fps=str(fps), width=w, height=h, audio=settings['audio'], hasAudio=bool(audio),
+                  sourceSettings=settings, sourceProbe=info, sourceIdentity=fingerprint,
+                  sourceStartSeconds=0, sourceMapping=mapping(info), timing='cfr-original',
+                  workingResolutionPolicy='max-1080p', timingAudit=grid,
+                  mapping='Verified full MP4 sample grid. PTS seconds = frame / fps.')
+    if marked != closed:
+        copy = indexed_copy(source, seek_copy, marked, closed)
+        unchanged(fingerprint)
+        # Review uses the conservative sync index. Original binding and the
+        # final encoder continue to use the exact input container.
+        verified = direct_media(copy)
+        if verified['sourceMapping'] != result['sourceMapping']:
+            raise ValueError('Clock mismatch after indexing. Use the media command.')
+        result.update(path=str(copy), timing='cfr-proxy', reviewIndex=dict(
+            method='IDR only', originalEntries=len(marked), kept=len(closed),
+            sha256=verified['sourceIdentity']['sha256']))
+    if output is not None:
+        write(output, result)
+    return result
 
 
 def prepare_media(source, output, fps=None, width=None, start=0, length=None):
@@ -232,7 +306,8 @@ def export_settings(project, options=None):
     return result
 
 
-def export_video(project, directory, progress=lambda value: None, options=None, target=None, *, user_requested=False):
+def export_video(project, directory, progress=lambda value: None, options=None, target=None, *,
+                 user_requested=False, compositor=None):
     from local_render import preflight, encode
     import shutil
     validate(project)
@@ -261,7 +336,7 @@ def export_video(project, directory, progress=lambda value: None, options=None, 
     def report_progress(value, stage='encoding'):
         progress(dict(state='running', stage=stage, progressPercent=value))
     report_progress(0)
-    resources = encode(render, settings, final_path, fingerprints, report_progress)
+    resources = encode(render, settings, final_path, fingerprints, report_progress, compositor=compositor)
     report_progress(99, 'finalizing')
     result = probe(final_path)
     video = next(s for s in result['streams'] if s['codec_type'] == 'video')

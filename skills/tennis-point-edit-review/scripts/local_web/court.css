@@ -1,0 +1,110 @@
+/* Shared by the edit, coaching workspace and standalone HTML players. */
+:root {
+  color-scheme: dark;
+  --bg:#111517;
+  --panel:#191e21;
+  --ink:#e5e9e8;
+  --muted:#959e9f;
+  --line:#343d40;
+  --lime:#d7ef64;
+  --soft:#242c2f;
+  --control:#20272b;
+  --field:#101518;
+  --active:#12170b;
+  --hover:#303a3d;
+  --font:"Bahnschrift","Aptos Narrow","IBM Plex Sans","Segoe UI","Microsoft YaHei UI","PingFang SC","Noto Sans SC",sans-serif;
+  --mono:"Cascadia Code","Consolas",monospace;
+  font-family: var(--font);
+  font-size: 13px;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  border-radius: 0;
+}
+button {
+  border: 1px solid var(--line);
+  background: var(--control);
+  padding: 7px 11px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .12s, border-color .12s;
+}
+button:hover {
+  background: var(--hover);
+  border-color: #6a7778;
+}
+button:disabled {
+  opacity: .4;
+  cursor: default;
+}
+button.primary,
+button.active {
+  background: var(--lime);
+  color: var(--active);
+  border-color: var(--lime);
+  font-weight: 600;
+}
+button.primary:hover {
+  background: #e5fa89;
+}
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+}
+input,
+textarea,
+select {
+  background: var(--field);
+  border: 1px solid var(--line);
+  padding: 6px 8px;
+}
+input[type=checkbox],
+input[type=radio],
+input[type=range] {
+  accent-color: var(--lime);
+}
+input[type=checkbox] {
+  margin: 0;
+  width: 14px;
+  height: 14px;
+}
+a {
+  color: var(--lime);
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 19px;
+  letter-spacing: -.4px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+h1 span {
+  color: var(--lime);
+  font-weight: 400;
+}
+h2 {
+  font-size: 14px;
+  font-weight: 600;
+}

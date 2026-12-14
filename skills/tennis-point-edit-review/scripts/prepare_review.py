@@ -51,7 +51,7 @@ def prepare(plan, base, provisional=False, mode='agent-dominant'):
             used.add(clip['pointId']); candidate_index += 1
             clip['candidatePoint'] = True
         asset = assets[clip['assetId']]
-        if asset.get('timing') != 'cfr-proxy' or Fraction(asset['fps']) != fps:
+        if asset.get('timing') not in ('cfr-proxy', 'cfr-original') or Fraction(asset['fps']) != fps:
             raise ValueError('Use prepared CFR media at the timeline rate')
         a, b = clip['inFrame'], clip['outFrame']
         if type(a) is not int or type(b) is not int or not 0 <= a < b <= asset['frames']:

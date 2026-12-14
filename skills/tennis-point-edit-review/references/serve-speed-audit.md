@@ -20,6 +20,30 @@
 
 `partial_trajectory.fit_partial`用真实`[sourceSeconds,x,y]`、米制camera、contact_seconds、初态`[x,y,z,vx,vy,vz]`、bounds及priors。collision_lower_seconds可取已查仍在空中的安全截止或首碰撞最早边界；禁止把任意窗口末端称碰撞证据。
 
+## 从教练记录复核端点
+
+固定镜头同时存在独立场地及网高、真实发球的触拍球心、首落地和可核实的连续原速时，可直接复用已有标记。先[直接看含声音的源片](native-review.md)，需要补证时再放大原帧。记录为 reviewed、clock=source、netTouch=clear，提供 clockEvidence、timingError（秒，两端对称误差）、pixelError（像素）。首碰撞是网、可能擦网、重发或跨切点时不走此入口。发球方脚下与球心不重合，需要独立的球心纵深。腾空发球已有 serveDepth 则沿用，否则在检查文件写 depth。深度、阻力、升力由本片依据确定。
+
+```bash
+python scripts/coach.py WORK/edit launch --shot serve-1 --case CASE.json
+```
+
+以下只演示合成数据的格式。实际换成逐发证据，禁止照搬数字或核实标志。
+
+```json
+{
+  "shotId":"serve-1", "ballIdentityVerified":true, "crossesEarlierCollision":false,
+  "contact":"合成第12帧，球拍与球相交后同一球离拍",
+  "firstBounce":"合成第28帧，地面接触点，后续球反向上升",
+  "continuity":"单一合成机位，已检查过网与连续性",
+  "depth":{"m":11.8,"range":[11.2,12.4],"basis":"额外视角限制球心纵深"},
+  "dragPerM":{"value":0.020,"range":[0.016,0.024],"basis":"合成阻力扰动"},
+  "liftPerM":{"value":0,"range":[-0.005,0.005],"basis":"合成有符号升力扰动"}
+}
+```
+
+命令验证原始文件与时间映射，用独立纵深平面与触拍像素射线相交。首落地点标地面接触处，终点球心高度取球半径。逐一移动触拍与落地点的横纵坐标，并共同移动三个网顶，组合纵深范围和参数角点。输出中心解、过网一致性检查、水平均速、输入摘要与宽敏感范围。中心解与干净过网矛盾时拒绝，角点包含极端或不相容的情景。该范围未覆盖风、全部相机偏差与时钟模型，不能直接作为[正式条件区间](serve-speed-uncertainty.md)。输出仅是候选，既不写回也不影响正式结果。对照逐发图像、最高速度与可用独立记录，在正式路径完成审计后再填 serveSpeed。无须为看触拍轨迹而估初速。
+
 ## 一次运行完整B筛查
 
 `python scripts/serve_recovery.py INPUT.json NEW_OUTPUT.json`接收：

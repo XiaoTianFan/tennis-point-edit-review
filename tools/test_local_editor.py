@@ -245,6 +245,64 @@ class ModelTest(unittest.TestCase):
         self.assertNotEqual(result.returncode,0)
         self.assertEqual(self.store.get()['revision'],2)
 
+    def test_multiple_projects_share_no_global_selection_or_export(self):
+        other=Path(self.temp.name)/'another'
+        other.mkdir()
+        b=sample(other)
+        b.update(title='Another <test>', projectId='distinct')
+        Path(b['assets'][0]['path']).write_bytes(b'abcdefghij')
+        write(other/'project.json', b)
+        with self.assertRaisesRegex(ValueError,'distinct'):
+            make_server(self.temp.name,also=[self.temp.name])
+        server=make_server(self.temp.name,also=[other])
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        headers={'X-Session-Token':server.launch_url.split('token=')[1]}
+        def send(route,data=None,auth=True):
+            c=http.client.HTTPConnection('127.0.0.1',server.server_port,timeout=5)
+            try:
+                c.request('GET' if data is None else 'POST',route,
+                          json.dumps(data) if data is not None else None,headers if auth else {})
+                r=c.getresponse()
+                return r.status,r.read()
+            finally:
+                c.close()
+        self.assertEqual(send('/api/projects',auth=False)[0],403)
+        status,body=send('/api/projects')
+        self.assertEqual(status,200)
+        first,second=json.loads(body)
+        self.assertEqual([k['title'] for k in (first,second)],[self.p['title'],b['title']])
+        self.assertNotIn(self.temp.name.encode(),body)
+        a,z=('?project='+k['id'] for k in (first,second))
+        op=dict(revision=0,operation=dict(type='reorder',ids=['second','first']))
+        for suffix in ['', '?project=', '?project=..%2Fanother',z+'&project='+first['id']]:
+            self.assertEqual(send('/api/operation'+suffix,op)[0],400)
+            self.assertEqual(send('/media/src'+suffix)[0],400)
+        self.assertEqual(send('/api/operation'+z,op)[0],200)
+        self.assertEqual(send('/media/src'+a),(200,b'0123456789'))
+        self.assertEqual(send('/media/src'+z),(200,b'abcdefghij'))
+        self.assertEqual(send('/api/operation'+z,op)[0],409)
+        self.assertEqual(self.store.get()['revision'],0)
+        self.assertEqual(send('/api/operation'+a,op)[0],200)
+        # A completed render belongs to exactly one job in a shared launch.
+        def finish(p, output, callback, options, target, **kw):
+            target.write_bytes(b'B')
+            callback(dict(state='complete',path=str(target)))
+        with patch('local_editor.export_video',side_effect=finish):
+            self.assertEqual(send('/api/render'+z,dict(revision=1,userRequested=True))[0],202)
+            for _ in range(20):
+                if json.loads(send('/api/job'+z)[1])['state']=='complete':
+                    break
+            self.assertEqual(send('/api/export'+z),(200,b'B'))
+            self.assertEqual(send('/api/export'+a)[0],400)
+            self.assertEqual(json.loads(send('/api/job'+a)[1]),dict(state='idle'))
+        modified=Store(other).get()
+        modified.update(projectId='replaced')
+        write(other/'project.json',modified)
+        self.assertEqual(send('/api/project'+z)[0],400)
+        self.assertEqual(send('/api/project'+a)[0],200)
+
     def test_http_tokens_origins_ranges_and_revision(self):
         server = make_server(self.temp.name)
         thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()

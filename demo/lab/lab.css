@@ -1,0 +1,22 @@
+body[data-review] #sources{width:min(580px,94vw);max-height:92dvh;overflow:auto}
+#sources .section-bar{height:48px}
+#sources .section-bar button{margin-left:auto}
+#sources .lab-credits{padding:0 16px 14px}
+#sources h3{font-size:14px;font-weight:600;margin:15px 0 6px}
+#sources p{color:#bac4c5;line-height:1.65;margin:0}
+#sources .lab-credits>p:last-of-type{border-top:1px solid var(--line);padding-top:12px;margin-top:14px}
+#sources .lab-credits small{display:block;color:#c0cbcb;margin-top:6px;line-height:1.5}
+#sources .lab-active{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:space-between}
+body[data-review] #handoff-dialog .dialog-actions,#sources .dialog-actions{flex-wrap:wrap}
+#sources a{color:#82d9ef}
+#sources .lab-active{color:var(--lime)}
+#sources .dialog-actions{display:flex;gap:12px;align-items:center}
+body[data-review] .lab-source,#coach .c-nav .lab-source{display:inline-block;min-height:20px;background:none;border:0;border-left:1px solid var(--line);color:#bbc5c8;line-height:1;padding:0 8px;margin:0;font:12px var(--font);vertical-align:middle}
+#coach .c-nav .lab-source{margin-left:12px;padding-right:0}
+body[data-review] .lab-source:hover,#coach .lab-source:hover{color:var(--lime);text-decoration:underline}
+body[data-review] .export-form label:has(#export-directory){display:none}
+body[data-review] .lab-hint{color:#b5c1c1;font-size:12px;line-height:1.5}
+.lab-progress{background:var(--panel);box-shadow:0 0 0 1px var(--line);color:var(--ink);border-left:3px solid var(--lime);padding:9px 12px;position:fixed;right:16px;bottom:16px;z-index:20;pointer-events:none}
+@media(max-width:1060px){
+  #coach .c-nav .lab-source{margin-left:6px;font-size:11px}
+}

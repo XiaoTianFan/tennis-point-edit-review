@@ -181,7 +181,7 @@ def partition(report, decisions=None):
 def make_plan(scan_path, media_path, decisions=None, players=None, language='en'):
     scan_path, media_path = Path(scan_path).resolve(), Path(media_path).resolve()
     report, media = read(scan_path), read(media_path)
-    if media.get('timing') != 'cfr-proxy' or media.get('sourceStartSeconds') != 0:
+    if media.get('timing') not in ('cfr-proxy', 'cfr-original') or media.get('sourceStartSeconds') != 0:
         raise ValueError('Prepare a full-length CFR proxy from the rendered source')
     original = identity(media['originalPath'])
     if original != report['source']:

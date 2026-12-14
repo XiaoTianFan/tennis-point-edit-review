@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'; media-src blob:; base-uri 'none'; form-action 'none'">
+<title>Courtside · Coach</title>
+<style>
+__COURT__
+main{max-width:1080px;margin:auto;padding:0 15px 24px}
+main header{display:flex;align-items:center;flex-wrap:wrap;gap:6px 20px;min-height:49px;border-bottom:1px solid var(--line);margin-bottom:10px}
+main header b{font-size:19px;letter-spacing:-.4px;font-weight:600}
+main header span{color:var(--lime);font-weight:400}
+main h1{color:var(--muted);font-size:13px;letter-spacing:0;font-weight:400}
+main button{display:flex;align-items:center;justify-content:space-between;gap:4px 16px;flex-wrap:wrap;width:100%;text-align:left;white-space:normal;
+  overflow-wrap:anywhere;padding:10px;border:0;border-bottom:1px solid var(--line);background:var(--panel);font-weight:600;font-size:14px}
+main p{color:#b9c3c4;line-height:1.4;padding-block:9px;font-size:12px}
+main button:hover{color:var(--lime);box-shadow:inset 3px 0 var(--lime)}
+main button span{font:12px/1.3 var(--mono);color:#b9c3c4}
+@media(max-width:600px){main{padding-inline:8px}main button{align-items:start;flex-direction:column}}
+__STYLE__
+</style>
+<script type="importmap">__MODULES__</script>
+<body>
+<main><header><b>COURTSIDE <span>/ COACH</span></b><h1></h1></header><p id="intro"></p><section></section><p id="info"></p></main>
+<dialog id="coach"></dialog>
+<script type="application/json" id="sessions">__SESSIONS__</script>
+<script type="module">
+import {openCoach} from 'courtside/coach.js';
+import {el,button,strings,stamp} from 'courtside/coach-ui.js';
+const sessions=JSON.parse(document.getElementById('sessions').textContent);
+const linked=sessions.length>1&&sessions.every(s=>s.data.linked);
+const lang=sessions[0].project.outputLanguage==='zh-CN'?'zh':'en';
+document.documentElement.lang=lang==='zh'?'zh-CN':'en';
+const {l}=strings(lang);
+const index=document.querySelector('section'),info=document.getElementById('info');
+document.querySelector('h1').textContent=l('Point review','逐分复盘');
+document.getElementById('intro').textContent=linked?l('Compare → All selected sessions for side-by-side replay','对照 → 全部所选场次，可并排回放'):l('Choose a session','选择场次');
+info.textContent=l('Private replay · Flights and heights are estimates.','离线副本 · 球路与高度为条件估计。');
+function media(i){
+  const bytes=document.getElementById('video-'+i).textContent.trim(),chunks=[];
+  for(let k=0;k<bytes.length;k+=65536){
+    const text=atob(bytes.slice(k,k+65536)),chunk=new Uint8Array(text.length);
+    for(let j=0;j<text.length;j++)chunk[j]=text.charCodeAt(j);
+    chunks.push(chunk);
+  }
+  return URL.createObjectURL(new Blob(chunks,{type:'video/mp4'}));
+}
+let active=false;
+async function launch(i,shotId){
+  if(active)return;
+  active=true;
+  const urls=new Map();
+  const source=j=>{
+    if(!urls.has(j))urls.set(j,media(j));
+    return urls.get(j);
+  };
+  const release=()=>{for(const url of urls.values())URL.revokeObjectURL(url);urls.clear();active=false;};
+  try{
+    const {project,data}=sessions[i];
+    let collection=null,next=null;
+    if(linked){
+      const roster=new Set(Object.values(data.current.profiles).map(p=>p.id));
+      data.history=sessions.filter((s,j)=>j!==i&&Object.values(s.data.current.profiles)
+        .some(p=>roster.has(p.id))).map(s=>s.data.current);
+      const indexOf=id=>sessions.findIndex(s=>s.data.current.id===id);
+      collection={
+        lookup(id){
+          const j=indexOf(id);
+          if(j<0)throw Error(l('Missing session','场次缺失'));
+          return {project:sessions[j].project,record:sessions[j].data.record,src:source(j)};
+        },
+        open(id,shot){
+          const j=indexOf(id);
+          if(j<0)return;
+          next=[j,shot];document.getElementById('coach').close();
+        },
+        trim(){for(const [j,url] of urls)if(j!==i){URL.revokeObjectURL(url);urls.delete(j);}}
+      };
+    }
+    const events=[...data.record.shots].sort((a,b)=>a.t-b.t);
+    const cited=data.record.lessons.flatMap(lesson=>lesson.shots);
+    const featured=cited.find(id=>data.derived[id]?.flight?.path);
+    const first=events.find(s=>s.id===shotId)||events.find(s=>s.id===featured)||
+      events.find(s=>data.derived[s.id]?.flight?.path)||events[0];
+    await openCoach({project,api:async()=>data,lang,url:()=>source(i),assetId:'replay',time:first.t,
+      readOnly:true,collection,onExit:()=>{release();if(next)launch(...next);}});
+  }catch(e){release();info.textContent=e.message;}
+}
+sessions.forEach(({project,data},i)=>{
+  const b=button(project.title,()=>launch(i));
+  const n=new Set(data.record.shots.map(s=>s.pointId)).size,shots=data.record.shots.length;
+  b.append(el('span','',(linked?data.current.date+' · ':'')+n+l(n===1?' point':' points',' 分')+' · '+shots+l(shots===1?' shot':' shots',' 拍')+' · '+stamp(data.record.views.at(-1).stop)));
+  index.append(b);
+});
+const [session,shot]=location.hash.slice(1).split('/');
+launch(/^\d+$/.test(session)&&sessions[Number(session)]?Number(session):0,shot);
+</script>
+<!-- VIDEO -->
+</body></html>

@@ -151,7 +151,7 @@ def pcm_chunk(asset, clip, offset, count, global_start, rate, sample_rate, chann
     return pcm
 
 
-def encode(project, settings, path, fingerprints, progress):
+def encode(project, settings, path, fingerprints, progress, *, compositor=None):
     import av
     import numpy as np
     rate, out_rate = Fraction(str(project['fps'])), Fraction(settings['fps'])
@@ -162,7 +162,10 @@ def encode(project, settings, path, fingerprints, progress):
     layout = {1:'mono', 2:'stereo', 3:'2.1', 4:'4.0', 5:'5.0', 6:'5.1', 7:'6.1', 8:'7.1'}[channels]
     target_samples = nearest(Fraction(expected) * sr / out_rate)
     assets = {a['id']: a for a in project['assets']}
-    frame_bytes = settings['width'] * settings['height'] * 3 // 2
+    # A coaching export can reserve part of the canvas for charts. Decode
+    # the original directly to the video viewport. The standard path is unchanged.
+    viewport = settings if compositor is None else {**settings, **compositor.viewport}
+    frame_bytes = viewport['width'] * viewport['height'] * 3 // 2
     output_frame = audio_pos = timeline_pos = 0
     max_pcm = chunks = 0
     with av.open(str(path), 'w', format='mp4', options={'movflags': '+faststart', 'movie_timescale': str(sr)}) as output:
@@ -194,11 +197,15 @@ def encode(project, settings, path, fingerprints, progress):
                 pcm = pcm_chunk(asset, clip, offset, count, timeline_pos, rate, sr, channels)
                 max_pcm = max(max_pcm, pcm.nbytes); chunks += 1
                 pcm_at = 0
-                with decoder(video_command(project, settings, asset, clip, offset, count)) as pipe:
+                with decoder(video_command(project, viewport, asset, clip, offset, count)) as pipe:
                     for n in range(count):
                         raw = exact_read(pipe, frame_bytes)
                         while output_frame < expected and input_index(output_frame, rate, out_rate, total) == timeline_pos+n:
-                            frame = av.VideoFrame.from_ndarray(np.frombuffer(raw, dtype=np.uint8).reshape(settings['height']*3//2, settings['width']), format='yuv420p')
+                            frame = av.VideoFrame.from_ndarray(np.frombuffer(raw, dtype=np.uint8).reshape(
+                                viewport['height']*3//2, viewport['width']), format='yuv420p')
+                            if compositor is not None:
+                                src = clip['inFrame'] + (0 if clip.get('kind') == 'hold' else offset+n)
+                                frame = compositor.frame(frame, asset, clip, float(src/rate))
                             frame.pts, frame.time_base = output_frame, 1/out_rate
                             for packet in video.encode(frame): output.mux(packet)
                             output_frame += 1

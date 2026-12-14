@@ -43,6 +43,18 @@ export class Player {
     if (this.video.requestVideoFrameCallback) this.video.requestVideoFrameCallback(tick);
     else this.error("browserError");
   }
+  reset() {
+    this.playing=false;this.seekGeneration++;
+    this.video.pause();cancelAnimationFrame(this.holdTimer);
+    this.frameImage.hidden=true;
+    this.frameImage.removeAttribute('src');
+    this.video.removeAttribute('src');this.video.load();
+    this.frame=0;this.mode='edited';this.stopFrame=null;
+    this.clip=this.asset=null;
+    $('graphics').replaceChildren();
+    $('frame-status').textContent='';
+    $('viewer-context').textContent='';
+  }
   setProject(p) {
     this.p = p;
     this.resize();
@@ -90,7 +102,19 @@ export class Player {
     this.paint();
     if (play && !(this.mode === "edited" && this.clip.kind === "hold")) this.play();
     else {
-      const imageUrl = this.url(`/api/frame?asset=${this.asset.id}&frame=${sourceFrame}`);
+      let imageUrl;
+      try {
+        imageUrl=await this.url(`/api/frame?asset=${this.asset.id}&frame=${sourceFrame}`, 'frame');
+      } catch(e) {
+        if(generation===this.seekGeneration)this.error(e);
+        return;
+      }
+      if(generation!==this.seekGeneration||this.playing)return;
+      if(!imageUrl){
+        // Browser-only review builds can fall back to the native seek.
+        $("frame-status").textContent=t("source")+' · '+sourceFrame;
+        return;
+      }
       this.frameImage.onload = () => {
         if (generation === this.seekGeneration && !this.playing) {
           this.frameImage.hidden = false;
@@ -142,10 +166,14 @@ export class Player {
         this.holdTimer = requestAnimationFrame(tick);
       };
       this.holdTimer = requestAnimationFrame(tick);
-    } else this.video.play().catch((e) => {
-      this.playing = false;
-      this.error(e);
-    });
+    } else {
+      const generation=this.seekGeneration;
+      this.video.play().catch((e) => {
+        if(generation!==this.seekGeneration)return;
+        this.playing = false;
+        this.error(e);
+      });
+    }
     this.paint();
   }
   paint() {

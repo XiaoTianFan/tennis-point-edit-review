@@ -15,18 +15,18 @@
     },
     {
       "id": "R002",
-      "path": "SKILL.md",
+      "path": "references/match-edit.md",
       "text": "用于有连续比赛画面的网球单打录像。支持六局、四局、有占先、无占先、限时不限局、纯抢七及纯抢十；采用用户已给规则和下述默认值，只有影响结果且无法从素材核实的真实缺口才追问。不是比赛裁判或雷达测速工具。双打需要额外确认发球与接发顺序，再扩展规则，不能直接套用单打核算器。"
     },
     {
       "id": "R003",
-      "path": "SKILL.md",
+      "path": "references/match-edit.md",
       "text": "网球剪辑任务即使用户未手动点选本技能，也应按任务类型检索并加载；未另指定UI技能/模板/风格时，直接复用本包正式模板，禁止随机重设计。优先级为用户当前明确要求、项目已确认风格、本包默认。"
     },
     {
       "id": "R004",
-      "path": "SKILL.md",
-      "text": "使用 [正式模板清单](examples/ui-manifest.json) 与 [模板说明](references/visual-templates.md)。场景、规则或画幅需要适配时保持已确认视觉语言。声明可编辑属性并在目标项目实测后才交付。主比较行与组件数量由正式清单和 [版本元数据](references/package-version.json) 核对。"
+      "path": "references/match-edit.md",
+      "text": "使用 [正式模板清单](../examples/ui-manifest.json) 与 [模板说明](visual-templates.md)。场景、规则或画幅需要适配时保持已确认视觉语言。声明可编辑属性并在目标项目实测后才交付。主比较行与组件数量由正式清单和 [版本元数据](package-version.json) 核对。"
     },
     {
       "id": "R005",
@@ -83,7 +83,7 @@
           "text": "源时间戳/帧与帧率依据、主剪/复核定位。"
         },
         {
-          "path": "SKILL.md",
+          "path": "references/match-edit.md",
           "text": "增删合并后重生成，P号不改。"
         }
       ]
@@ -147,7 +147,7 @@
           "text": "HTML 不需要播放器、嵌入视频、附带视频文件或视频下载链接"
         },
         {
-          "path": "SKILL.md",
+          "path": "references/match-edit.md",
           "text": "本地在同一工程下方切换完整／复核时间线，不另建复核工程或离线HTML"
         }
       ]
@@ -376,7 +376,7 @@
           "text": "短窗动作／候选概览，不作精确PTS证据，不导入工程"
         },
         {
-          "path": "SKILL.md",
+          "path": "references/match-edit.md",
           "text": "以agent视觉判读为主，补查由agent负责。"
         }
       ]
@@ -644,7 +644,7 @@
       "id": "R049",
       "checks": [
         {
-          "path": "SKILL.md",
+          "path": "references/match-edit.md",
           "text": "阶段2交付、统计前告知"
         },
         {
@@ -661,15 +661,15 @@
       "id": "R050",
       "checks": [
         {
-          "path": "SKILL.md",
+          "path": "references/match-edit.md",
           "text": "agent主动导出限制"
         },
         {
-          "path": "SKILL.md",
+          "path": "references/match-edit.md",
           "text": "用户点击导出或在对话中要求agent导出时，直接执行"
         },
         {
-          "path": "SKILL.md",
+          "path": "references/match-edit.md",
           "text": "不以归属／统计确认阻拦"
         }
       ]
@@ -787,7 +787,7 @@
       "id": "R056",
       "checks": [
         {
-          "path": "SKILL.md",
+          "path": "references/match-edit.md",
           "text": "局归属与逐分核验分别完成。"
         },
         {
@@ -812,7 +812,7 @@
       "id": "R-STORAGE",
       "checks": [
         {
-          "path": "SKILL.md",
+          "path": "references/match-edit.md",
           "text": "默认落到临时worktree"
         },
         {
@@ -968,6 +968,56 @@
       "id": "joint-speed-adapter-boundary",
       "path": "references/serve-speed-joint-api.md",
       "text": "No CLI runs automatic video-to-speed inference."
+    },
+    {
+      "id": "coach-native-av",
+      "path": "SKILL.md",
+      "text": "不要固定先跑抽帧、转码或模型下载"
+    },
+    {
+      "id": "coach-capability-check",
+      "path": "references/native-review.md",
+      "text": "记录可用能力而非模型商品名"
+    },
+    {
+      "id": "coach-distinct-evidence",
+      "path": "references/coaching.md",
+      "text": "击球者脚下不等于触球点"
+    },
+    {
+      "id": "coach-flight-diagnostic",
+      "path": "references/coach-measurements.md",
+      "text": "扰动范围是敏感性，不能作统计置信区间"
+    },
+    {
+      "id": "coach-history-consent",
+      "path": "SKILL.md",
+      "text": "场外历史库仅在用户选择持续追踪后启用"
+    },
+    {
+      "id": "coach-review-trace",
+      "path": "references/coach-measurements.md",
+      "text": "候选不回写、不判分"
+    },
+    {
+      "id": "coach-coaching-scope",
+      "path": "references/coach-analysis.md",
+      "text": "仅 resolved 的分进入胜率"
+    },
+    {
+      "id": "coach-counterexamples",
+      "path": "references/coach-analysis.md",
+      "text": "检查两组共用的分、未知分类以及逐次去掉整分后的失误率差范围"
+    },
+    {
+      "id": "coach-anticipation",
+      "path": "references/coach-practice.md",
+      "text": "每分只取一拍"
+    },
+    {
+      "id": "coach-read-evidence",
+      "path": "references/coach-practice.md",
+      "text": "不向答题者发送答案"
     }
   ],
   "files": [
@@ -1309,6 +1359,150 @@
     },
     {
       "path": "scripts/local_web/vision-review.js"
+    },
+    {
+      "path": "references/match-edit.md"
+    },
+    {
+      "path": "references/coach-record.md"
+    },
+    {
+      "path": "references/coach-measurements.md"
+    },
+    {
+      "path": "references/coach-analysis.md"
+    },
+    {
+      "path": "references/coaching.md"
+    },
+    {
+      "path": "references/native-review.md"
+    },
+    {
+      "path": "scripts/avc_seek.py"
+    },
+    {
+      "path": "scripts/coach.py"
+    },
+    {
+      "path": "scripts/coach_export.py"
+    },
+    {
+      "path": "scripts/coach_geometry.py"
+    },
+    {
+      "path": "scripts/coach_measure.py"
+    },
+    {
+      "path": "scripts/coach_record.py"
+    },
+    {
+      "path": "scripts/coach_reel.py"
+    },
+    {
+      "path": "scripts/coach_turns.py"
+    },
+    {
+      "path": "scripts/local_web/coach-brief.mjs"
+    },
+    {
+      "path": "scripts/local_web/coach-compare.js"
+    },
+    {
+      "path": "scripts/local_web/coach-form.js"
+    },
+    {
+      "path": "scripts/local_web/coach-labels.mjs"
+    },
+    {
+      "path": "scripts/local_web/coach-offline.html"
+    },
+    {
+      "path": "scripts/local_web/coach-panel.js"
+    },
+    {
+      "path": "scripts/local_web/coach-plots.js"
+    },
+    {
+      "path": "scripts/local_web/coach-stats.mjs"
+    },
+    {
+      "path": "scripts/local_web/coach-ui.js"
+    },
+    {
+      "path": "scripts/local_web/coach.css"
+    },
+    {
+      "path": "scripts/local_web/coach.js"
+    },
+    {
+      "path": "references/coach-practice.md"
+    },
+    {
+      "path": "scripts/local_pages.py"
+    },
+    {
+      "path": "scripts/coach_anticipation.py"
+    },
+    {
+      "path": "scripts/coach_launch.py"
+    },
+    {
+      "path": "scripts/coach_lines.py"
+    },
+    {
+      "path": "scripts/coach_pan.py"
+    },
+    {
+      "path": "scripts/coach_practice.py"
+    },
+    {
+      "path": "scripts/local_web/anticipate-grade.mjs"
+    },
+    {
+      "path": "scripts/local_web/anticipate-results.html"
+    },
+    {
+      "path": "scripts/local_web/anticipate.html"
+    },
+    {
+      "path": "scripts/local_web/coach-map.js"
+    },
+    {
+      "path": "scripts/local_web/coach-rallies.js"
+    },
+    {
+      "path": "scripts/local_web/coach-court.js"
+    },
+    {
+      "path": "scripts/local_web/coach-zones.mjs"
+    },
+    {
+      "path": "scripts/coach_zones.py"
+    },
+    {
+      "path": "scripts/coach_streak.py"
+    },
+    {
+      "path": "scripts/local_web/coach-streak.js"
+    },
+    {
+      "path": "scripts/local_web/connection.js"
+    },
+    {
+      "path": "scripts/local_web/coach-practice.js"
+    },
+    {
+      "path": "scripts/local_web/coach-tactics.mjs"
+    },
+    {
+      "path": "scripts/local_web/court.css"
+    },
+    {
+      "path": "scripts/local_web/practice.html"
+    },
+    {
+      "path": "scripts/local_web/standalone.css"
     }
   ]
 }

@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';media-src blob:;base-uri 'none';form-action 'none'">
+<title>Courtside / Review</title>
+<style>
+__COURT__
+__SHEET__
+main{max-width:1240px;margin:auto;padding:0 15px 24px}
+header .row{margin-left:auto}
+h2{margin:11px 0 6px}h3{font-size:14px;margin:0 0 6px}
+p{font-size:13px;color:#bec8c9;margin:4px 0 8px;max-width:90ch}
+.row{justify-content:space-between}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin:7px 0 9px;border-block:1px solid var(--line);background:var(--line)}
+.cards>div{padding:8px 11px;background:var(--panel)}
+.cards strong{font-size:19px;font-weight:600;display:block;color:var(--ink);font-variant-numeric:tabular-nums}
+.cards>div:first-child strong{color:var(--lime)}
+.scroll{max-width:100%;overflow:auto;margin:6px 0 9px;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+td,th{padding:6px 9px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:0}
+th{font-weight:600;background:var(--panel)}
+td:last-child{white-space:normal;min-width:95px}
+td button{white-space:nowrap;min-width:max-content;font-size:12px;padding:4px 7px;min-height:26px}
+tr[data-alert]{background:#362b23}tr[data-alert] td:first-child{box-shadow:inset 3px 0 #ebc278}
+tbody tr:hover{background:var(--soft)}
+details{margin:7px 0;border-block-start:1px solid var(--line);padding:7px 0 0}
+.tag{display:inline-block;color:var(--lime);font-size:12px;font-family:var(--mono)}
+.intro{max-width:560px;padding:14px;margin:6vh auto;background:var(--panel);border:1px solid var(--line)}
+.intro p{margin:10px 0}
+.file{background:var(--lime);color:var(--active);font-weight:600;padding:7px 11px;cursor:pointer;display:inline-flex}
+.file:hover{background:#e5fa89}
+.file:focus-within{outline:2px solid var(--lime);outline-offset:2px}
+.file input{position:absolute;width:1px;height:1px;min-height:0;opacity:0}
+#issue{color:#ffb78c}
+#movie{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(190px,1fr);gap:12px}
+#movie [data-screen]{position:relative;align-self:start;overflow:hidden}
+#movie video{background:#06090a;display:block;width:100%;max-height:58vh;object-fit:contain}
+#movie .row{justify-content:flex-start;margin-top:6px;gap:4px}
+.transport{display:flex;gap:6px;align-items:center;margin-top:6px}
+.transport input{flex:auto;min-width:28px;cursor:pointer;padding:0}
+.transport small{font:12px var(--mono);min-width:55px}
+.dot{width:28px;height:28px;position:absolute;pointer-events:none;transform:translate(-50%,-50%)}
+dialog{border:1px solid var(--line);max-width:min(1120px,96%);width:100%;padding:0 10px 11px;background:var(--panel);color:var(--ink)}
+dialog::backdrop{background:#080e11c9}
+dialog>.row{padding:6px 0;margin-bottom:8px;border-bottom:1px solid var(--line)}
+dialog h2{margin:0}
+@media(max-width:660px){
+ main{padding:0 8px 20px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cards>div{padding:6px 8px}
+ #movie{grid-template-columns:minmax(0,1fr);gap:8px}
+ #movie .row button{padding:6px;flex:1 0 auto}
+ header .row{gap:3px}header button{padding-inline:6px}
+}
+@media print{
+ main{padding:0}.scroll{overflow:visible}header .row,select,.file,button,dialog{display:none}
+ .cards strong{font-size:15px}tr,.cards{break-inside:avoid}
+ th,td{padding:4px;font-size:9pt;white-space:normal;overflow-wrap:normal}
+ tr[data-alert]{background:#f2e8d7}
+ .cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+ p{color:var(--ink)}h2,summary{break-after:avoid}
+}
+</style>
+<main>
+  <header><b>COURTSIDE <i>/</i> <span id="review"></span></b>
+    <div class="row"><button id="print"></button><button id="lang"></button></div></header>
+  <section id="body"></section>
+  <p id="issue" role="alert"></p>
+  <dialog id="viewer" aria-labelledby="movieName">
+    <div class="row"><h2 id="movieName"></h2><button id="dismiss"></button></div>
+    <div id="movie"></div>
+  </dialog>
+</main>
+<!-- CLIPS -->
+<script type="application/json" id="data">__DATA__</script>
+<script>
+'use strict';
+// SHARED GRADE
+const o=id=>document.getElementById(id),source=JSON.parse(o('data').textContent);
+let pack=source,releaseMedia;
+const el=(tag,...items)=>{const node=document.createElement(tag);node.append(...items.filter(x=>x!==null&&x!==undefined));return node;};
+const box=(cls,...items)=>{const n=el('div',...items);n.className=cls;return n;};
+const p=v=>el('p',v),title=v=>el('h2',v),small=v=>el('small',v);
+let lang=pack.plan.language||'en',index=0,filter='all';
+const l=(en,zh)=>lang==='en'?en:zh;
+const rate=(n,d)=>d?n+'/'+d+' · '+(100*n/d).toFixed(1).replace(/\.0$/,'')+'%':'—';
+const ratio=s=>rate(s.correct,s.attempted);
+const card=(k,v,n)=>box('',small(k),el('strong',v),small(n));
+function button(label,fn) {
+  const btn=el('button',label);btn.onclick=fn;return btn;
+}
+function upload() {
+  const input=el('input');input.type='file';input.accept='.json,application/json';input.multiple=true;
+  input.id='choices';
+  const file=el('label',input,l('Select answer files','选择答题文件'));file.className='file';
+  input.onchange=async()=>{
+    const files=Array.from(input.files);
+    if(!files.length)return;
+    o('issue').textContent='';input.disabled=true;
+    try{
+      if(files.length>10||files.some(f=>f.size>2e6))throw new Error(l('Use up to ten response files under 2 MB each.','最多十份，每份小于 2 MB。'));
+      const all=await Promise.all(files.map(async f=>parseResponse(await f.text())));
+      pack=gradeDrill(source,all);index=0;filter='all';render();
+      window.scrollTo(0,0);
+    }catch(e){
+      o('issue').textContent=e instanceof SyntaxError?l('Check that this is a saved JSON response.','请确认这是保存的答题 JSON。'):e.message;
+      o('issue').scrollIntoView({block:'nearest'});
+    }finally{input.disabled=false;input.value='';}
+  };
+  return file;
+}
+function download(){
+  const link=el('a');link.download='results-'+pack.batch.slice(0,8)+'.json';
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(pack)],{type:'application/json'}));link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+}
+function select(label,values,active,change){
+  const n=el('select');n.setAttribute('aria-label',label);
+  for(const [k,v] of values)n.add(new Option(v,k));n.value=active;
+  n.onchange=()=>{change(n.value);render();};return n;
+}
+function table(head,rows){
+  const body=el('tbody');
+  for(const a of rows){
+    const row=el('tr',...a.map(v=>el('td',v??'—')));
+    if(a.flag)row.dataset.alert='true';
+    body.append(row);
+  }
+  return box('scroll',el('table',el('thead',el('tr',...head.map(v=>el('th',v)))),body));
+}
+function replay(item, label, advice, cue, ident) {
+  // A previously queued dialog close event can arrive after the next view opens.
+  releaseMedia?.();
+  const meta=item.reveal,video=el('video'),ring=box('dot'),screen=box('',video,ring);
+  const markCanvas=el('canvas');
+  markCanvas.width=markCanvas.height=56;
+  markCanvas.style.width=markCanvas.style.height='28px';
+  const plot=markCanvas.getContext('2d');
+  plot.arc(28,28,20,0,2*Math.PI);
+  for(const [color,width] of [['#0d160b',8],['#d7ef64',4]]){
+    plot.lineWidth=width;plot.strokeStyle=color;plot.stroke();
+  }
+  ring.append(markCanvas);
+  screen.dataset.screen='true';ring.hidden=true;
+  video.controls=false;video.playsInline=true;video.muted=true;
+  o('movieName').textContent=label;
+  o('dismiss').textContent=l('Close','关闭');
+  o('dismiss').onclick=()=>o('viewer').close();
+  const mediaURL=URL.createObjectURL(new Blob([Uint8Array.from(atob(o('m-'+ident).textContent),s=>s.charCodeAt(0))],{type:'video/mp4'}));
+  video.src=mediaURL;
+  const time=el('small'),strip=el('input'),toggle=button(l('Play','播放'),()=>{
+    if(video.paused){
+      if(video.ended)video.currentTime=0;
+      video.playbackRate=1;
+      video.play().catch(()=>{});
+    }else video.pause();
+  });
+  strip.type='range';strip.min=0;strip.max=meta.frames-1;strip.step=1;strip.value=0;
+  strip.setAttribute('aria-label',l('Frame','帧'));
+  strip.oninput=()=>go((Number(strip.value)+.35)/30);
+  const update=()=>{
+    strip.value=Math.floor(video.currentTime*30);
+    toggle.textContent=video.paused?l('Play','播放'):l('Pause','暂停');
+    const dt=video.currentTime+meta.start-item.time;
+    time.textContent=(dt>0?'+':'')+dt.toFixed(2)+l(' s',' 秒');
+  };
+  const go=(t,play=false)=>{
+    video.pause();video.currentTime=t;
+    if(play)video.play().catch(()=>{});
+  };
+  const keys=box('row',
+    meta.marks.cut?button(l('Cut','截断'),()=>go(meta.marks.cut.seek)):null,
+    meta.marks.hit?button(l('Strike','触球'),()=>go(meta.marks.hit.seek)):null,
+    meta.px?button(l('Bounce','落点'),()=>go(meta.marks.bounce.seek)):null,
+    button(l('Replay × ½','半速回看'),()=>{video.playbackRate=.5;go(0,true);}));
+  const mark=()=>{
+    ring.hidden=true;
+    if(!video.videoWidth||!meta.px||!video.paused||Math.floor(video.currentTime*30)!==meta.marks.bounce.index)return;
+    const w=video.clientWidth,h=video.clientHeight,s=Math.min(w/video.videoWidth,h/video.videoHeight);
+    ring.style.left=(w/2+(meta.px[0]-.5)*video.videoWidth*s)+'px';
+    ring.style.top=(h/2+(meta.px[1]-.5)*video.videoHeight*s)+'px';ring.hidden=false;
+  };
+  for(const event of ['timeupdate','seeked','pause','play','loadedmetadata','ended'])video.addEventListener(event,()=>{mark();update();});
+  const observer=new ResizeObserver(mark);observer.observe(video);
+  const viewer=o('viewer');
+  releaseMedia=()=>{
+    releaseMedia=null;observer.disconnect();video.pause();video.removeAttribute('src');video.load();
+    URL.revokeObjectURL(mediaURL);o('movie').replaceChildren();
+  };
+  viewer.onclose=()=>{if(!viewer.open)releaseMedia?.();};
+  const text=box('',el('h3',advice),p(cue));
+  if(item.bounce){
+    const x=item.bounce[0]*(item.end==='near'?1:-1),y=item.bounce[1],dx=item.shift[0],dy=item.shift[1];
+    const range=(m,d)=>'['+(m-d).toFixed(2)+', '+(m+d).toFixed(2)+'] m';
+    text.append(small(l('From the net','距网')+' · '+range(y,dy)),el('br'),
+      small(l('From centre · right +','中线起算 · 向右为正')+' · '+range(x,dx)),
+      p(l('Sensitivity to calibration. The ring marks the reviewed spot near the bounce.','范围来自标定扰动。圆环标记落地附近的复核位置。')));
+  }
+  text.append(p(l('Watch the split step. Which cue was already visible at the cut? Which appeared later?',
+    '留意分腿垫步。截断前你已经能看出什么？哪些线索只在后来出现？')));
+  o('movie').replaceChildren(box('',screen,box('transport',toggle,strip,time),keys),text);viewer.showModal();
+  video.play().catch(()=>{});
+}
+function render(){
+  document.documentElement.lang=lang;
+  o('lang').textContent=l('中文','English');o('print').textContent=l('Print','打印');
+  o('review').textContent=l('REVIEW','预判复盘');
+  const lex={
+    depth:l('Depth of first bounce','第一落点深度'),lane:l('Landing lane on screen','第一落点横区'),serve:l('Service target','发球落区'),
+    before:l('Before contact','触球前'),release:l('Early flight','刚离拍'),net:l('Near the net','过网附近'),
+    deep:l('Deep','深区'),other:l('Shorter','偏浅'),left:l('Left','左'),right:l('Right','右'),centre:l('Centre','中间'),
+    T:l('T','内角'),middle:l('Middle','中路'),wide:l('Wide','外角'),'?':l('Unsure','不确定'),
+    wait:l('Wait','等待'),step:l('Adjustment','小步调整'),advance:l('Move in','进场'),retreat:l('Back','后撤'),
+    coverLeft:l('Cover left','守左'),coverRight:l('Cover right','守右'),
+    boundary:l('Unstable band','跨分档线'),placement:l('Missing map','落点不可靠'),netTouch:l('Possible cord','疑似擦网'),
+    result:l('No in-play label','缺有效球判断'),sensitivity:l('Missing range','缺扰动范围'),
+    confidence:l('Low or unknown confidence','低把握或未评估'),
+    player:l('Player','球员'),model:l('Model','模型'),coach:l('Coach','教练')
+  };
+  const name=v=>Object.hasOwn(lex,v)?lex[v]:'—';
+  o('print').hidden=!pack.readers;
+  if(!pack.readers){
+    o('body').replaceChildren(box('intro',el('h1',l('Review your predictions','核对预判')),
+      box('tag',name(pack.task)+' · '+Object.keys(pack.items).length+' · '+pack.batch.slice(0,8)),
+      p(l('Finish Play.html first. Select all saved answer files together to compare readers.',
+        '先完成 Play.html。选中所有答题文件一起比较。')),
+      box('row',upload()),el('br'),
+      small(l('Private key · Scored locally',
+        '内含答案 · 仅本地评分'))));
+    return;
+  }
+  const r=pack.readers[index],a=r.all,s=a.score,b=a.matched;
+  const sheet=o('body');
+  const selected=select(l('Response file','作答人'),pack.readers.map((v,i)=>[i,v.reader+' · '+name(v.kind)]),index,v=>index=Number(v));
+  const ref=(x,k)=>rate(x.both+x[k],x.matched);
+  const stages=Object.entries(r.stages);
+  const bars=stages.map(([stage,m])=>{
+    const z=m.score,q=m.matched;
+    const shifts=r.rows.filter(k=>k.stage===stage).map(k=>pack.items[k.token])
+      .map(v=>Math.round(1000*(v.clip.last-v.time)));
+    const ms=new Set(shifts).size===1?shifts[0]:Math.min(...shifts)+' … '+Math.max(...shifts);
+    return [name(stage),ms,ratio(z),z.withheld,z.unknown,ref(q,'firstOnly'),ref(q,'secondOnly')];
+  });
+  sheet.replaceChildren(el('h1',name(pack.task)),
+    box('tag',pack.mode==='familiar'?l('Familiar footage · practice only','熟悉素材 · 只作练习'):l('Held-out protocol · confirm no prior viewing','留出测试 · 核实没有预先看过')),
+    box('row',title(r.reader+' · '+name(r.kind)),selected),
+    box('cards',card(l('Correct when attempted','已答正确率'),ratio(s),l('Graded predictions only','只计有依据且已答')),
+      card(l('Answered','作答覆盖'),rate(s.attempted,s.graded),s.withheld+l(' unsure',' 次不确定')),
+      card(l('Usable landings','可判落点'),s.graded+' / '+s.total,s.unknown+l(' ungraded',' 次缺依据')),
+      card(l('Unique questions replayed','重看题数'),a.replayKnown?a.repeatViews+' / '+a.replayKnown:'—',l('Reported counts only','仅计有重看记录题目'))),
+    p(l('Only landings are scored. Unstable labels are excluded. Unsure counts as an abstention.',
+      '只评落点。分档不稳不计。不确定按弃答计。')),
+    title(l('Timing and prior evidence','可见时机与既有记录')),
+    table([l('Cut','截断'),l('Last image · ms','末帧 · 毫秒'),l('Correct','正确率'),l('Unsure','弃答'),l('No label','缺依据'),
+      l('Matched read','共同题 · 本人'),l('Earlier mode','共同题 · 历史众数')],bars),
+    el('details',el('summary',l('Timing and baseline rules','时机与基准规则')),p(l('Milliseconds are relative to marked contact. The last two columns use only identical, judged questions with both predictions. The baseline chooses the most frequent landing from matched earlier sessions. Ties and missing references abstain.',
+      '毫秒相对于标记的触拍时刻。最后两列限定双方均作答且有依据的相同题目。历史基准选可比早期场次的最常见落点。并列或无参考时弃答。'))),
+    small(l('Overall on matched prompts','全部共同题')+' · '+ref(b,'firstOnly')+' / '+ref(b,'secondOnly')+' · '+
+      l('Confidence stated','有把握度记录')+' '+a.confidenceN+(a.confidenceN?' · '+l('Mean','平均')+' '+Math.round(a.confidenceMean*100)+'% · '+l('Correct','答对')+' '+rate(a.confidenceCorrect,a.confidenceN):'')));
+  const once=a.singleView;
+  sheet.append(el('details',el('summary',l('Single views and confidence','仅看一次与把握度')),
+    p(l('Reported single views','所报只看一遍')+' · '+once.total+' / '+s.total+' · '+
+      l('Correct','答对')+' '+ratio(once)+' · '+l('Unsure','弃答')+' '+once.withheld+' · '+l('Ungraded','无依据')+' '+once.unknown),
+    p(l('Brier score for confidence in being right','判断自己会答对的布里尔分数')+' · '+
+      (a.confidenceN?a.confidenceBrier.toFixed(3)+' (n = '+a.confidenceN+')':'—')),
+    p(l('For each judged prediction with a stated confidence, square the difference between that probability and the outcome (1 right, 0 wrong), then average. Lower is better. This describes only these answers.',
+      '每次有把握度和判定依据时，将所填概率与结果（正确为 1，错误为 0）的差平方后取平均。越低越好，只描述这些作答。'))));
+  if(pack.pairs.length)sheet.append(title(l('Independent reads on the same questions','同题独立判断')),
+    table([l('First','甲'),l('Second','乙'),l('Matched','共同题'),l('Both right','都对'),l('First only','仅甲'),l('Second only','仅乙'),l('Neither','都错'),l('Agreed','判断一致')],
+      pack.pairs.map(x=>[x.first,x.second,x.matched,x.both,x.firstOnly,x.secondOnly,x.neither,x.agree])));
+  const byAction=table([l('Move','动作'),l('Observed landings','实测落点')],Object.entries(a.actions).map(([k,counts])=>
+    [name(k),Object.entries(counts).map(([v,n])=>(v==='?'?l('Unknown','未知'):name(v))+' × '+n).join(' · ')]));
+  sheet.append(el('details',el('summary',l('How movement choices lined up with landings','行动选择与实际落点')),byAction,
+    p((pack.task==='depth'?l('Inward commitments against a deep ball','提前进场却遇到深球')+' · '+a.advanceAgainstDeep+'. ':'')+
+      l('Review the alternatives on court. These counts do not measure the cost or benefit of the action.',
+        '回到场上检验代价和收益，不能靠次数判定动作好坏。'))));
+  const filterMenu=select(l('Filter','筛选'),[['all',l('All questions','全部')],['wrong',l('Mistakes','误判')],['unsure',l('Unsure or ungraded','不确定或缺依据')],['moved',l('Committed forward','选择进场')]],filter,v=>filter=v);
+  const data=r.rows.flatMap((q,i)=>{
+    const item=pack.items[q.token],wrong=q.truth&&q.guess!=='?'&&q.truth!==q.guess;
+    if((filter==='wrong'&&!wrong)||(filter==='unsure'&&q.truth&&q.guess!=='?')||(filter==='moved'&&q.action!=='advance'))return [];
+    const truth=q.truth?name(q.truth):name(item.ungraded==='net'?'netTouch':item.ungraded);
+    const label=item.session+' / '+item.point+' / '+item.shot;
+    const film=item.reveal&&o('m-'+q.token)?button(l('View','回看')+' '+(i+1),()=>
+      replay(item,label,l('Guess ','预判 ')+name(q.guess)+' → '+l('Observed ','实际 ')+truth,name(q.action)+(q.cue?' · '+q.cue:''),q.token)):i+1;
+    const row=[film,label,Number(item.time).toFixed(3),name(q.stage),
+      name(q.guess),truth,name(q.action),q.cue||'—'];
+    row.flag=wrong;return [row];
+  });
+  sheet.append(box('row',title(l('Return to the footage','回看原片')),filterMenu),
+    table(['#',l('Session / point / shot','场次 / 分 / 拍'),l('Seconds','秒'),l('Cut','截断'),l('Guess','预判'),l('Observed','实际'),l('Move','动作'),l('Cue','线索')],data),
+    box('row',button(l('Download private results','下载个人复盘'),download),source.readers?null:upload()),
+    el('footer',p(l('One cut per point. Different shots can change each group’s score. Reaction time and match improvement remain untested.',
+      '每分一次截断。组间可能有来球差异。反应速度和实战进步仍待验证。'))));
+}
+o('lang').onclick=()=>{lang=lang==='en'?'zh-CN':'en';render();};
+o('print').onclick=()=>window.print();render();
+</script>
+</html>

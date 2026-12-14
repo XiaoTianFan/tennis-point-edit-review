@@ -1,8 +1,8 @@
 {
-  "version": "2026.11.13-v27.1",
+  "version": "2026.12.13-v28.0",
   "metricCount": 39,
   "componentCount": 7,
   "pageCount": 5,
   "metricCountDefinition": "39 primary comparison rows; embedded hand splits and rally frequencies are not extra rows.",
-  "description": "网球逐分精剪：末分优先归局、独立核分、agent取证与疑点时间线；含统计和估速，支持三种编辑环境。"
+  "description": "网球视频教练与逐分精剪。原生视听优先，逐拍证据、球场标定、三维回放、跨场档案，保留独立核分、复核、估速与三种编辑环境。"
 }

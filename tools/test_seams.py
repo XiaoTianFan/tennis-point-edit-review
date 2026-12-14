@@ -90,7 +90,9 @@ class SeamTests(unittest.TestCase):
             work=Path(work); source=work/'variable.mp4'
             subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=s=160x90:r=25:d=1',
                 '-vf',r'setpts=if(lt(N\,10)\,N\,N*2-10)/(25*TB)+5/TB',
-                '-fps_mode','vfr','-c:v','libx264',str(source)],check=True)
+                # Match the input clock. FFmpeg 7 can otherwise flag the final MP4
+                # packet for discard when writing a nonzero edit-list offset.
+                '-fps_mode','vfr','-c:v','libx264','-bf','0','-video_track_timescale','25',str(source)],check=True)
             report=scan(source,work/'scan')
             self.assertEqual(report['firstPtsUs'],5000000)
             self.assertEqual(report['frameCount'],25)

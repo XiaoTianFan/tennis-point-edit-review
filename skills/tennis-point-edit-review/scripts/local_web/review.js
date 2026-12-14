@@ -14,11 +14,28 @@ export class Review {
       if (e.key === "Enter") document.querySelector(".search-match")?.scrollIntoView({ block: "center" });
     };
   }
+  changeProject(id) {
+    const v=this.vision;
+    v.tick();
+    this.perProject ??= new Map();
+    if(this.projectKey)this.perProject.set(this.projectKey,{drafts:v.drafts,elapsed:v.elapsed});
+    this.projectKey=id;
+    // Event IDs and review rows can be identical across different videos.
+    this.p=this.ids=this.mode=this.renderedMode=this.highlightedPoint=null;
+    this.scrollPositions={};
+    this.nodes.clear();
+    v.nodes.clear();
+    v.p=v.active=v.key=null;
+    Object.assign(v,this.perProject.get(id)??{drafts:new Map(),elapsed:new Map()});
+    $('review-list').replaceChildren();
+    $('search').value='';
+    $('search-count').textContent='';
+  }
   setProject(p) {
     const modes = reviewModes(p);
     if (this.p?.projectId !== p.projectId || !this.mode) {
       this.mode = modes[0];
-      try { const saved=sessionStorage.getItem('courtside-review-mode:'+p.projectId); if(modes.includes(saved)) this.mode=saved; } catch { /* View choice is optional. */ }
+      try { const saved=sessionStorage.getItem('courtside-review-mode:'+(p.projectId||this.projectKey)); if(modes.includes(saved)) this.mode=saved; } catch { /* View choice is optional. */ }
     }
     if (!modes.includes(this.mode)) this.mode=modes[0];
     if (this.renderedMode !== this.mode) { this.ids=null; this.vision.key=null; }
@@ -52,7 +69,7 @@ export class Review {
     document.activeElement?.blur();
     this.scrollPositions[this.mode]=$('review-list').scrollTop;
     this.mode=mode;
-    try { sessionStorage.setItem('courtside-review-mode:'+this.p.projectId,mode); } catch { /* View still changes. */ }
+    try { sessionStorage.setItem('courtside-review-mode:'+(this.p.projectId||this.projectKey),mode); } catch { /* View still changes. */ }
     this.setProject(this.p);
     $('review-list').scrollTop=this.scrollPositions[mode] ?? 0;
     this.search();

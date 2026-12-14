@@ -1,106 +1,3 @@
-:root {
-  color-scheme: dark;
-  --bg:#111517;
-  --panel:#191e21;
-  --ink:#e5e9e8;
-  --muted:#959e9f;
-  --line:#343d40;
-  --lime:#d7ef64;
-  --soft:#242c2f;
-  --font:"Bahnschrift","Aptos Narrow","IBM Plex Sans","Segoe UI","Microsoft YaHei UI","PingFang SC","Noto Sans SC",sans-serif;
-  --mono:"Cascadia Code","Consolas",monospace;
-  font-family: var(--font);
-  font-size: 13px;
-}
-* {
-  box-sizing: border-box;
-}
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-}
-button,
-input,
-select,
-textarea {
-  font: inherit;
-  color: inherit;
-  border-radius: 0;
-}
-button {
-  border: 1px solid var(--line);
-  background: #20272b;
-  padding: 7px 11px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background .12s, border-color .12s;
-}
-button:hover {
-  background: #303a3d;
-  border-color: #6a7778;
-}
-button:disabled {
-  opacity: .4;
-  cursor: default;
-}
-button.primary,
-button.active {
-  background: var(--lime);
-  color: #12170b;
-  border-color: var(--lime);
-  font-weight: 600;
-}
-button.primary:hover {
-  background: #e5fa89;
-}
-button:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible,
-[tabindex]:focus-visible {
-  outline: 2px solid var(--lime);
-  outline-offset: 2px;
-}
-input,
-textarea,
-select {
-  background: #101518;
-  border: 1px solid var(--line);
-  padding: 6px 8px;
-}
-input[type=checkbox],
-input[type=radio],
-input[type=range] {
-  accent-color: var(--lime);
-}
-input[type=checkbox] {
-  margin: 0;
-  width: 14px;
-  height: 14px;
-}
-a {
-  color: var(--lime);
-}
-h1,
-h2,
-p {
-  margin: 0;
-}
-h1 {
-  font-size: 19px;
-  letter-spacing: -.4px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-h1 span {
-  color: var(--lime);
-  font-weight: 400;
-}
-h2 {
-  font-size: 14px;
-  font-weight: 600;
-}
 .spacer {
   flex: 1;
 }
@@ -871,6 +768,12 @@ body.resizing-timeline, body.resizing-timeline * { cursor: row-resize !important
   #prev-frame::after { content: "−1"; }
   #next-frame::after { content: "+1"; }
 }
+@container preview (max-width: 425px) {
+  .transport { flex-wrap: wrap; }
+  .transport #timecode { font-size: 11px; }
+  .transport .navigation { order: 1; width: 100%; justify-content: space-between; }
+  .transport .navigation button:not(.play) { width: 14%; min-width: 25px; }
+}
 @media (max-width: 760px) {
   .pane-divider { display: none; }
   .navigation { gap: 3px; }
@@ -897,3 +800,35 @@ body.resizing-timeline, body.resizing-timeline * { cursor: row-resize !important
 footer{min-height:30px;flex-wrap:wrap;padding-block:5px} .approval-controls{font-size:11px}
 .vision-field{display:flex;flex-direction:column;gap:5px;margin:9px 0;font-size:12px}
 .vision-field select,.vision-field input,.vision-field textarea{width:100%;min-width:0;box-sizing:border-box}
+
+/* Multi-project sessions keep project, export and coaching actions together. */
+.topbar .project-menu,#coach .c-nav .project-menu {
+  min-width:122px;width:clamp(160px,23vw,350px);text-overflow:ellipsis;
+  height:31px;color:var(--ink);background:var(--field);border:1px solid var(--line);
+}
+.topbar .project-menu {flex:0 1 auto}
+#app[aria-busy=true],#coach[inert]{cursor:progress}
+@media(max-width:1170px) {
+  .topbar:has(.project-menu:not([hidden])){gap:7px;padding-inline:9px}
+  .topbar:has(.project-menu:not([hidden])) button {padding-inline:7px}
+  .topbar .project-menu,#coach .c-nav .project-menu {width:18vw;min-width:110px}
+}
+@media(max-width:1080px) {
+  #coach .c-nav:has(.project-menu) {flex-wrap:wrap;gap:5px 10px;padding:7px 10px}
+  #coach .c-nav .project-menu {width:auto;flex:1 1 140px;max-width:450px}
+  #coach .c-nav:has(.project-menu) .c-tabs {order:3;flex:1 0 100%}
+  #coach .c-nav:has(.project-menu) .c-tabs button {flex:1}
+}
+@media (min-width:761px) and (max-width:1000px) {
+  #app:has(.project-menu:not([hidden])) {grid-template-rows:auto minmax(280px,1fr) 6px var(--timeline-pane-height,256px) auto}
+  .topbar:has(.project-menu:not([hidden])) {padding-block:6px;flex-wrap:wrap}
+  .topbar .project-menu {width:clamp(120px,21vw,210px)}
+}
+@media(max-width:760px){
+  .topbar .project-menu {flex:1;min-width:120px}
+  .topbar:has(.project-menu:not([hidden]))>.spacer {display:none}
+}
+@media(max-width:500px){
+  #coach .c-nav .project-menu {order:2;flex-basis:100%;width:100%;max-width:none}
+}
+

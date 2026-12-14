@@ -1,3 +1,4 @@
+import { connect } from "./connection.js";
 import { $, rate, length, layout, buttonIcon, exportSummary, answer, reviewStatus, ClipSelection, reviewExport, sourceWindowRange } from "./model.js";
 import { Review } from "./review.js";
 import { Timeline } from "./timeline.js";
@@ -7,22 +8,25 @@ import { initPanes } from "./view-state.js";
 try { setLocale(localStorage.getItem('courtside-language') ?? (navigator.language.startsWith('zh') ? 'zh' : 'en')); } catch { setLocale('en'); }
 translate();
 document.documentElement.lang = getLocale() === 'zh' ? 'zh-CN' : 'en';
-function languageButton() { $('language').textContent = getLocale() === 'en' ? '中文' : 'EN'; }
+function languageButton() {
+  $('coach-open').textContent = getLocale() === 'zh' ? '教练' : 'Coach';
+  $('language').textContent = getLocale() === 'en' ? '中文' : 'EN';
+  $('edit-project').setAttribute('aria-label',t('chooseProject'));
+}
 languageButton();
 buttonIcon($('undo'), 'undo-2'); buttonIcon($('redo'), 'redo-2'); buttonIcon($('play'), 'play');
 initPanes();
-const fragment = new URLSearchParams(location.hash.slice(1));
-const token = fragment.get("token") || sessionStorage.getItem("courtside:" + location.port) || "";
-if (token) sessionStorage.setItem("courtside:" + location.port, token);
-const url = (path) => path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(token);
+let workspace, session, switching = false;
+const url = (path,role) => session.url(path,role);
+const api = (path,data) => session.api(path,data);
 let project, selectedClip, selectedOverlay, queue = Promise.resolve(), pending = 0, contextData;
 let noticeState, noticeTimer, handoffValues;
 let exportJob = {state: "idle"}, exportBusy = false, exportError = null, exportTimer;
 let exportDefaults, pickerBusy = false;
 let settingsBusy = false, settingsRequest = 0, settingsKey;
-const clipSelection = new ClipSelection();
+let clipSelection = new ClipSelection();
 let timelineView = 'full', loaded = false;
-const viewPositions = {};
+let viewPositions = {};
 const visibleLayout = () => layout(project, timelineView);
 function renderNotice() {
   const node = $('notice');
@@ -56,7 +60,8 @@ $('language').onclick = () => {
   translate(); renderNotice(); handoffText();
   if (project) { review.localize(); timeline.render(); player.paint(); inspector(true); projectStatus(); selectionChanged(); }
 };
-const draftKey = () => "courtside-draft:" + (project.projectId ?? [project.review.source, project.review.ledgerRevision, project.title].join(":"));
+const draftKey = () => "courtside-draft:" + (project.projectId ?? (workspace.projects.length>1?
+  session.id:[project.review.source, project.review.ledgerRevision, project.title].join(":")));
 function drafts() {
   try {
     return JSON.parse(localStorage.getItem(draftKey()) ?? "[]");
@@ -72,12 +77,6 @@ function storeDrafts(values) {
   } catch {
     notice("draftStorage");
   }
-}
-async function api(path, data) {
-  const r = await fetch(path, { headers: { "X-Session-Token": token, ...data ? { "Content-Type": "application/json" } : {} }, ...data ? { method: "POST", body: JSON.stringify(data) } : {} });
-  const value = await r.json();
-  if (!r.ok) throw new Error(value.error ?? "Request failed");
-  return value;
 }
 const review = new Review((pid) => {
   const c = visibleLayout().find((c2) => c2.pointId === pid);
@@ -98,7 +97,7 @@ const review = new Review((pid) => {
 const timeline = new Timeline(url, (id, overlayId, event) => {
   if (event) {
     clipSelection.pick(visibleLayout().map(c => c.id), id, event, selectedClip);
-    try { sessionStorage.setItem('courtside-selection:' + project.projectId, JSON.stringify({ids:[...clipSelection.ids], anchor:clipSelection.anchor})); } catch { /* Selection still works in this page. */ }
+    try { sessionStorage.setItem('courtside-selection:' + (project.projectId||session.id), JSON.stringify({ids:[...clipSelection.ids], anchor:clipSelection.anchor})); } catch { /* Selection still works in this page. */ }
     selectionChanged();
   }
   select(id, overlayId);
@@ -125,7 +124,7 @@ function setProject(p) {
   if (!loaded) {
     timelineView = p.selection?.timelineView === 'review' && p.review.rows.length ? 'review' : 'full'; loaded = true;
     try {
-      const saved = JSON.parse(sessionStorage.getItem('courtside-selection:' + p.projectId) ?? 'null');
+      const saved = JSON.parse(sessionStorage.getItem('courtside-selection:' + (p.projectId||session.id)) ?? 'null');
       if (saved && Array.isArray(saved.ids) && saved.ids.every(id => typeof id === 'string')) Object.assign(clipSelection, {ids:new Set(saved.ids), anchor:saved.anchor, explicit:true});
     } catch { /* A missing selection does not affect the edit. */ }
   }
@@ -162,13 +161,15 @@ function setProject(p) {
   $("redo").disabled = !p.redo?.length;
 }
 function save(operation) {
+  const origin=session;
   const draftId = crypto.randomUUID();
   storeDrafts([...drafts(), { id: draftId, revision: project.revision, operation }]);
   pending++;
   saveState("saving");
   refreshExport();
   queue = queue.then(async () => {
-    const result = await api("/api/operation", { revision: project.revision, operation });
+    if (origin!==session) throw Error(t('projectChanged'));
+    const result = await origin.api("/api/operation", { revision: project.revision, operation });
     storeDrafts(drafts().filter((d) => d.id !== draftId));
     project = result;
     pending--;
@@ -252,17 +253,20 @@ $("apply-trim").onclick = () => {
 $("undo").onclick = () => save({ type: "undo" });
 $("redo").onclick = () => save({ type: "redo" });
 $("reload").onclick = async () => {
+  const origin=session;
   try {
     await queue.catch(() => {
     });
     queue = Promise.resolve();
-    setProject(await api("/api/project"));
+    const data=await origin.api("/api/project");
+    if(session===origin)setProject(data);
   } catch (e) {
     notice(e);
   }
 };
 document.addEventListener("keydown", (e) => {
-  if (e.target.matches("input,textarea,select,[role=separator]") || $("handoff-dialog").open || $("export-dialog").open) return;
+  if(switching||!project)return;
+  if ($("coach").open || e.target.matches("input,textarea,select,[role=separator]") || $("handoff-dialog").open || $("export-dialog").open) return;
   if (e.code === "Space") {
     e.preventDefault();
     $("play").click();
@@ -280,16 +284,20 @@ document.addEventListener("keydown", (e) => {
   }
 });
 $("handoff").onclick = async () => {
+  const origin=session;
+  $("handoff").disabled=true;
   try {
     player.pause();
     await save({ type: "selection", clipId: player.clip.id, frame: player.frame, mode: player.mode, timelineView });
-    contextData = await api("/api/handoff", { revision: project.revision });
+    const handoff = await origin.api("/api/handoff", { revision: project.revision });
+    if(origin!==session)return;
+    contextData=handoff;
     handoffValues = {title: project.title, path: contextData.projectPath, revision: project.revision, point: player.clip.pointId ?? player.clip.label ?? player.clip.id, mode: player.mode, frame: player.frame};
     handoffText();
     $("handoff-dialog").showModal();
   } catch (e) {
-    notice(e);
-  }
+    if(origin===session)notice(e);
+  } finally { $("handoff").disabled=false; }
 };
 $("close-handoff").onclick = () => $("handoff-dialog").close();
 $("copy-handoff").onclick = async () => {
@@ -412,8 +420,11 @@ $('start-export').onclick = async () => {
   finally { exportBusy = false; refreshExport(); }
 };
 async function poll() {
+  const origin=session;
   try {
-    exportJob = await api('/api/job');
+    const job = await origin.api('/api/job');
+    if(session!==origin)return;
+    exportJob=job;
     exportError = null;
     refreshExport();
     if (exportJob.state === 'running') {
@@ -421,7 +432,7 @@ async function poll() {
       clearTimeout(exportTimer); exportTimer = setTimeout(poll, 1000);
     } else if (exportJob.state === 'complete') notice('exportComplete');
     else notice(exportJob.error ? new Error(exportJob.error) : 'exportStopped');
-  } catch (e) { exportError = e; refreshExport(); notice(e); }
+  } catch (e) { if(session===origin){exportError = e; refreshExport(); notice(e);} }
 }
 window.addEventListener("beforeunload", (e) => {
   if (pending) {
@@ -429,16 +440,134 @@ window.addEventListener("beforeunload", (e) => {
     e.returnValue = "";
   }
 });
-try {
-  setProject(await api("/api/project"));
-  $("recover-draft").hidden = !drafts().length;
-  if (drafts().length) notice("draftAvailable");
-  if (project.selection?.clipId) {
-    select(project.selection.clipId);
-    player.mode = project.selection.mode ?? "edited";
-    player.seek(project.selection.frame ?? 0);
-  }
-} catch (e) {
-  notice(e);
-  saveState("notConnected");
+
+const memories = new Map();
+const picker = $('edit-project');
+const multi = () => workspace.projects.length>1;
+function projectMenu(node,onswitch){
+  node.hidden=!multi();
+  if(node.hidden)return;
+  const matches=workspace.projects;
+  node.replaceChildren(...matches.map(({title,id},i)=>{
+    const duplicate=matches.some(p=>p.id!==id&&p.title===title);
+    return new Option((duplicate?(i+1)+' · ':'')+title,id);
+  }));
+  node.value=session.id;node.title=project.title;
+  node.setAttribute('aria-label',t('chooseProject'));
+  node.onchange=()=>{
+    const id=node.value;
+    node.value=session.id;
+    if(id!==session.id)onswitch(id);
+  };
 }
+function activate(opened){
+  if(session){
+    memories.set(session.id,{timelineView,frame:player.frame,clipId:player.clip?.id,
+      revision:project.revision,mode:player.mode,positions:viewPositions,
+      zoom:timeline.zoom,scroll:$('timeline-scroll').scrollLeft,rate:$('speed').value,
+      trim:[$('clip-in').value,$('clip-out').value],selectedOverlay});
+    player.reset();
+    session.release?.();
+    clearTimeout(exportTimer);settingsRequest++;
+    exportJob={state:'idle'};exportError=settingsKey=exportDefaults=null;
+    settingsBusy=false;$('export-form').reset();
+    $('handoff-text').value='';contextData=handoffValues=null;
+    $('timeline-scroll').scrollLeft=0;
+    selectedOverlay=selectedClip=null;clipSelection=new ClipSelection();
+    loaded=false;queue=Promise.resolve();
+  }
+  session=opened;
+  const p=session.project;
+  const last=memories.get(session.id);
+  const remembered=last?.revision===p.revision?last:(p.selection??opened.start);
+  viewPositions=last?.positions||{};
+  timeline.zoom=last?.zoom||1;
+  if(remembered&&remembered===last){
+    timelineView=last.timelineView;
+    loaded=true;
+    try{
+      const saved=JSON.parse(sessionStorage.getItem('courtside-selection:'+(p.projectId||session.id))||'null');
+      if(saved)Object.assign(clipSelection,{ids:new Set(saved.ids),anchor:saved.anchor,explicit:true});
+    }catch{}
+  }
+  review.changeProject(session.id);
+  $('speed').value=last?.rate||'1';player.video.defaultPlaybackRate=Number($('speed').value);
+  setProject(p);
+  workspace.select(session.id);
+  projectMenu(picker,openProject);
+  $('project-title').hidden=multi();
+  if(remembered?.clipId&&visibleLayout().some(c=>c.id===remembered.clipId)){
+    select(remembered.clipId,remembered.selectedOverlay);
+    player.mode=remembered.mode??'edited';
+    player.seek(remembered.frame??0);
+    if(remembered.trim){
+      $('clip-in').value=remembered.trim[0];$('clip-out').value=remembered.trim[1];
+      $('timeline-scroll').scrollLeft=remembered.scroll;
+    }
+  }
+  $('recover-draft').hidden=!drafts().length;
+  if(drafts().length)notice('draftAvailable');
+  $('coach-open').disabled=false;
+}
+async function showCoach(where,ready){
+  const origin=session;
+  player.pause();
+  $('coach-open').disabled=true;
+  try{
+    await queue;
+    const {openCoach}=await import('./coach.js');
+    if(session!==origin)return;
+    await openCoach({project,api:origin.api,url:origin.url,lang:getLocale(),
+      assetId:player.asset?.id,time:player.sourceFrame()/player.fps,where,ready,accessory:workspace.accessory,
+      chooser:multi()?{menu:projectMenu,open:openProject}:null});
+  }catch(error){
+    if($('coach').open)$('coach').close();
+    notice(error);
+  }finally{$('coach-open').disabled=false;}
+}
+async function openProject(id,coach=null){
+  if(switching||id===session?.id)return;
+  const tell=coach?.fail||notice;
+  if(pickerBusy||exportBusy||$('handoff').disabled||$('coach-open').disabled){
+    tell(new Error(t('finishAction')));return;
+  }
+  switching=true;
+  // Wait for this project's edits before replacing any public controls.
+  // Keep the old session operational if the new project cannot be loaded.
+  const editor=$('app'),dialog=$('coach');
+  editor.inert=true;dialog.inert=true;
+  editor.setAttribute('aria-busy','true');
+  if(coach)coach.flash(t('changingProject'));else notice('changingProject');
+  let opened;
+  try{
+    await queue;
+    opened=await workspace.open(id);
+    let ready;
+    if(coach){
+      ready=await opened.api('/api/coach');
+      if(ready.projectRevision!==opened.project.revision)throw Error(t('projectChanged'));
+    }
+    if(pending)throw Error(t('finishAction'));
+    coach?.release();
+    activate(opened);
+    if(coach)await showCoach(coach.where,ready);
+  }catch(error){
+    if(opened&&session!==opened)opened.release?.();
+    coach?.flash('');
+    if(session===opened)notice(error);else tell(error);
+  }finally{
+    switching=false;
+    editor.removeAttribute('aria-busy');
+    editor.inert=dialog.inert=false;
+  }
+}
+try {
+  workspace=await connect();
+  activate(await workspace.open(workspace.initial));
+  $('coach-open').onclick=()=>showCoach();
+  if(workspace.where)await showCoach(workspace.where);
+} catch(e){
+  notice(e);
+  saveState('notConnected');
+}
+

@@ -20,7 +20,9 @@ def read_package(root=SKILL):
     files={}
     for p in sorted(root.rglob('*')):
         if p.is_symlink():raise ValueError('Symlinks are not allowed in the package')
-        if not p.is_file() or '__pycache__' in p.parts or p.suffix in ('.pyc','.pyo'):continue
+        if not p.is_file() or p.suffix in ('.pyc','.pyo'):continue
+        if {'__pycache__','.ruff_cache','.pytest_cache'}.intersection(p.relative_to(root).parts[:-1]):
+            continue
         name=safe_name(p.relative_to(root).as_posix())
         files[name]=p.read_text(encoding='utf-8-sig')
     if 'SKILL.md' not in files:raise ValueError('Missing SKILL.md')

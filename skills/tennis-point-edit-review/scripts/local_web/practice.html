@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Courtside / Practice</title>
+<style>
+__COURT__
+__SHEET__
+main{width:min(870px,100%);margin:auto;padding:0 15px 22px}
+.row label{flex:1 1 128px}
+label{display:grid;gap:3px;color:#bac3c3}
+label input,select{color:var(--ink)}
+article{margin:8px 0;background:#27312c;border-left:3px solid var(--lime);padding:10px 12px}
+article .row{flex-wrap:nowrap}
+article .assignment{display:grid;place-items:center;font-size:20px;font-weight:600;color:var(--active);background:var(--lime);flex:0 0 34px;height:34px}
+article p{font-size:16px;font-weight:600}
+article small{color:var(--lime);display:block;margin-bottom:4px}
+article aside{display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap;border-top:1px solid #465249;padding-top:8px;margin-top:9px}
+article aside small{margin:0}
+#progress{height:4px;overflow:hidden;background:var(--line);margin:6px 0}
+#bar{background:var(--lime);height:100%}
+#steps{justify-content:space-between;margin-top:8px}
+.small,#status{font-size:12px;color:#aeb8b8}
+section,details{background:var(--panel);border:1px solid var(--line);padding:10px}
+section{display:grid;gap:8px}
+details{margin-bottom:9px;padding:7px 10px}
+summary+div{margin-top:8px}
+details p{margin:4px 0}
+.options{display:grid;gap:4px;grid-template-columns:repeat(var(--columns,3),minmax(0,1fr));margin-top:4px}
+.options button{padding:6px 5px;min-height:32px}
+.options button[aria-pressed=true]:disabled{opacity:.84}
+#commit{padding-inline:25px}
+#download:not(:disabled){border-color:var(--lime);color:var(--lime)}
+#status:not(:empty){margin-top:8px;color:var(--lime)}
+#status.problem{color:#ffb78c}
+nav{display:flex;gap:6px;width:100%;margin-top:9px}
+nav button:first-child{flex:1}
+footer nav{margin:0}
+table{display:none;border-collapse:collapse;width:100%}
+@media(max-width:600px){
+  main{padding:0 8px 20px}article,section{padding:8px}
+  h1,article p{font-size:15px}
+  .options button{padding:7px 3px}
+  nav button{flex:1;padding-inline:4px}#commit{flex:2;padding-inline:7px}
+}
+@media(pointer:coarse){.options button{min-height:38px}}
+@media print{
+  main{width:100%;padding:0}footer,nav,button,#status,#stage,summary,#progress,header small{display:none!important}
+  details{break-inside:avoid;border:none;padding:0;background:none}details>div{display:block}
+  table{display:table}th,td{text-align:left;font-size:10pt;border:1px solid #81918d;padding:5px}
+  td{height:23px}article{display:none}tr{break-inside:avoid}
+}
+</style>
+<main>
+  <header><b>COURTSIDE <i>/</i> <span id="practice"></span></b><button id="lang"></button></header>
+  <h1 id="title"></h1>
+  <details id="plan"><summary></summary><div></div></details>
+  <div id="stage">
+    <div class="row">
+      <label><span id="dateLabel"></span><input id="day" type="date" required></label>
+      <label><span id="sessionLabel"></span><input id="session" maxlength="50" required></label>
+    </div>
+    <div id="steps" class="row">
+      <span id="count" class="small" aria-live="polite"></span><select id="slot"></select>
+    </div>
+    <div id="progress"><div id="bar"></div></div>
+    <div id="panel"></div>
+  </div>
+  <div id="status" role="status"></div>
+  <nav><button id="prev"></button><button class="primary" id="commit"></button></nav>
+  <footer>
+    <nav><button id="download"></button><button id="restore"></button><button id="paper"></button></nav>
+    <input type="file" hidden id="file" accept=".json,application/json">
+    <small id="hint"></small>
+  </footer>
+  <table><thead></thead><tbody></tbody></table>
+</main>
+<script type="application/json" id="data">__PRACTICE__</script>
+<script>
+'use strict';
+const data=JSON.parse(document.querySelector('#data').textContent);
+const {spec,order,answers:provided}=data;
+const o=id=>document.getElementById(id);
+const create=(tag,...children)=>{const n=document.createElement(tag);n.append(...children);return n;};
+let entries=provided.entries.slice(),pos=entries.length,draft={},dirty=false,editing=false;
+let lang=data.language;
+const l=(en,zh)=>lang==='en'?en:zh;
+const day=new Date();
+o('day').min=new Date(Date.parse(data.plannedDay)-86400000).toISOString().slice(0,10);
+o('day').max=new Date(Date.now()+86400000).toISOString().slice(0,10);
+o('day').value=day.getFullYear()+'-'+String(day.getMonth()+1).padStart(2,'0')+'-'+String(day.getDate()).padStart(2,'0');
+o('session').value='1';
+function notice(message='',error=false){o('status').textContent=message;o('status').classList.toggle('problem',error);}
+function labels(){
+  const allowed={yes:l('Yes','是'),no:l('No','否'),'?':l('Unsure','不清楚')};
+  return {
+    eligible:[l('Did the cue occur before either action?','行动前出现了约定线索吗？'),allowed],
+    actual:[l('Action actually taken','实际处理'),{A:'A',B:'B',other:l('Other','其他'),'?':allowed['?']}],
+    benefit:[spec.benefit,allowed],
+    cost:[spec.cost,allowed],
+    finish:[l('What happened first?','随后发生了什么？'),{
+      winner:l('Direct win','直接制胜'),replyMiss:l('Reply missed','对方失误'),passed:l('Reply winner','对方制胜'),
+      ownMiss:l('Own miss','自己失误'),continued:l('Played on','继续相持'),'?':allowed['?']}],
+    end:[l('Eventual point result','这分最后的结果'),{win:l('Won','得分'),loss:l('Lost','失分'),'?':allowed['?']}]
+  };
+}
+function reset(index){
+  pos=index;editing=false;
+  const entry=entries[pos];
+  if(entry){o('day').value=entry.day;o('session').value=entry.session;}
+  else if(entries.length){o('day').value=entries.at(-1).day;o('session').value=entries.at(-1).session;}
+  draft={...entry};
+  notice();draw();
+}
+function discard(){
+  if(!editing||confirm(l('Discard the unfinished entry?','放弃尚未提交的这一条？')))return true;
+  o('slot').value=pos;return false;
+}
+function pick(key,value){
+  editing=true;
+  draft[key]=value;
+  if(key==='finish'){
+    draft.end=['winner','replyMiss'].includes(value)?'win':['passed','ownMiss'].includes(value)?'loss':undefined;
+  }
+  if(key==='eligible'&&value!=='yes')for(const k in labels())if(k!=='eligible')delete draft[k];
+  const active=document.activeElement?.dataset.key;notice();panel();
+  if(active)document.querySelector('[data-key="'+active+'"][aria-pressed="true"]')?.focus({preventScroll:true});
+}
+function panel(){
+  const host=o('panel');
+  host.replaceChildren();
+  const done=pos===order.length;
+  o('day').disabled=o('session').disabled=done;
+  o('prev').disabled=pos===0;
+  o('commit').hidden=done;
+  o('commit').textContent=pos<entries.length?l('Save correction','保存更正'):
+    pos===order.length-1?l('Record & finish','记录并完成'):l('Record & next','记录并继续');
+  if(done){
+    host.append(create('section',create('h2',l('All feeds logged','已记完全部机会')),
+      l('Download your results, then return the file to Players → Practice.','下载记录，再到「球员 → 训练」导入文件。')));
+    return;
+  }
+  const key=order[pos],badge=create('div',key);badge.className='assignment';
+  const hero=create('div',badge,create('p',spec[key]));hero.className='row';
+  const cue=create('aside',create('small',l('CHECK THE CUE','触发条件')),spec.trigger);
+  const log=create('section');
+  host.append(create('article',create('small',l('PLANNED ACTION','计划处理')+' · '+(pos+1)+' / '+order.length),hero,cue),log);
+  for(const [k,[title,opts]] of Object.entries(labels())){
+    if(k!=='eligible'&&draft.eligible!=='yes')continue;
+    const group=create('div'),head=create('div',create('b',title));
+    if(k==='benefit'||k==='cost')head.prepend(create('small',k==='benefit'?l('Benefit · ','收益 · '):l('Cost · ','代价 · ')));
+    group.setAttribute('role','group');group.setAttribute('aria-label',title);
+    group.className='options';
+    if(k==='actual')group.style.setProperty('--columns','4');
+    for(const [v,label] of Object.entries(opts)){
+      const b=create('button',label);b.dataset.key=k;b.setAttribute('aria-pressed',String(draft[k]===v));
+      b.disabled=k==='end'&&['winner','replyMiss','passed','ownMiss'].includes(draft.finish);
+      b.onclick=()=>pick(k,v);group.append(b);
+    }
+    log.append(create('div',head,group));
+  }
+  const note=create('input');note.maxLength=300;note.value=draft.note||'';note.oninput=()=>{editing=true;draft.note=note.value;};
+  log.append(create('label',l('Cue, disagreement or film reference · optional','线索、不同判断或录像位置 · 选填'),note));
+}
+
+function draw(){
+  const en=lang==='en';
+  document.documentElement.lang=lang;
+  o('title').textContent=spec.title;
+  o('practice').textContent=l('PRACTICE','实战训练');
+  o('lang').textContent=l('中文','English');
+  const definition=o('plan');
+  definition.querySelector('summary').textContent=l('Session plan','训练约定')+' · v'+data.version;
+  const body=definition.querySelector('div');
+  body.replaceChildren();
+  const names={context:l('Conditions','情境'),trigger:l('Cue','线索'),A:'A',B:'B',
+    benefit:l('Benefit','收益'),cost:l('Cost','代价'),expect:l('Prediction','预期'),rethink:l('Revisit if','修订条件')};
+  for(const [k,label] of Object.entries(names))body.append(create('p',create('b',label+' · '),spec[k]));
+  body.append(create('p',l('One feed per slot. Keep the assignment if the action changes. Record unclear or missed feeds in order.','每组喂球按预定次序逐个记录。临场改变处理时保留原分组。看不清或漏掉的机会照样记录。')));
+  o('dateLabel').textContent=l('Date','日期');o('sessionLabel').textContent=l('Session','场次');
+  o('count').textContent=entries.length+' / '+order.length+l(' recorded',' 已记录');
+  o('slot').setAttribute('aria-label',l('Go to entry','跳到记录'));
+  o('slot').replaceChildren(...Array.from({length:entries.length+1},(_,i)=>new Option(
+    i===order.length?l('Complete','完成'):l('Feed ','机会 ')+(i+1)+(i===entries.length?l(' · next',' · 下一条'):''),i)));
+  o('slot').value=pos;
+  o('bar').style.width=100*entries.length/order.length+'%';
+  o('prev').textContent=l('Previous','上一条');
+  o('download').textContent=l('Download results','下载记录');
+  o('download').disabled=!entries.length;
+  o('paper').textContent=l('Print','打印');o('restore').textContent=l('Resume','继续记录');
+  o('hint').textContent=l('Download before closing. Resume with this card and its JSON. After import, get a fresh card.',
+    '关闭前下载。用本卡和 JSON 继续。导入后请换新卡。');
+  const row=create('tr');
+  for(const s of ['#',l('Plan','计划'),l('Cue','满足'),l('Action','处理'),l('Benefit','收益'),
+                   l('Cost','代价'),l('First','随后'),l('Point','得失'),l('Notes','备注')])row.append(create('th',s));
+  document.querySelector('thead').replaceChildren(row);
+  const table=document.querySelector('tbody');table.replaceChildren();
+  const questions=labels();
+  for(let i=0;i<order.length;i++){
+    const e=entries[i],tr=create('tr',create('td',i+1),create('td',order[i]));
+    for(const k of Object.keys(questions))tr.append(create('td',e?questions[k][1][e[k]]:''));
+    tr.append(create('td',e?.note||''));table.append(tr);
+  }
+  if(!en)document.title='Courtside / 实战训练';else document.title='Courtside / Practice';
+  panel();
+}
+const scroll=()=>o('stage').scrollIntoView({block:'start'});
+o('session').oninput=o('day').oninput=()=>{editing=true;};
+o('slot').onchange=e=>{if(discard())reset(Number(e.target.value));};
+o('prev').onclick=()=>{if(discard()){reset(pos-1);scroll();}};
+o('lang').onclick=()=>{lang=lang==='en'?'zh-CN':'en';draw();};
+o('commit').onclick=()=>{
+  const entry={slot:pos+1,day:o('day').value,session:o('session').value.trim()};
+  const invalid=s=>notice(s,true);
+  if(!o('day').checkValidity()||!entry.session||entry.day<entries[pos-1]?.day||entry.day>entries[pos+1]?.day)
+    return invalid(l('Check the date order and session name.','请核对日期次序和场次。'));
+  for(const key of Object.keys(labels())){
+    const val=key!=='eligible'&&draft.eligible!=='yes'?'?':draft[key];
+    if(!val){
+      const group=document.querySelector('[data-key="'+key+'"]');
+      group?.focus();return invalid(l('Answer every visible field. Use Unsure for gaps.','请填写所有可见项，无法判断选「不清楚」。'));
+    }
+    entry[key]=val;
+  }
+  if(draft.note?.trim())entry.note=draft.note.trim();
+  entries[pos]=entry;dirty=true;reset(pos+1);
+  notice(l('Recorded in this tab. Download before closing.','已在当前页面记录，关闭前请下载。'));
+  scroll();
+};
+o('download').onclick=()=>{
+  if(editing)return notice(l('Record the pending entry or discard it first.','请先提交或放弃当前修改。'),true);
+  const file=new Blob([JSON.stringify({...provided,entries},null,2)],{type:'application/json'});
+  const a=create('a');a.href=URL.createObjectURL(file);a.download='practice-'+provided.card.slice(0,8)+'-r'+provided.revision+'-'+entries.length+'.json';
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);dirty=false;
+  notice(l('Check your download before closing.','关闭前请确认下载文件已保存。'));
+};
+o('restore').onclick=()=>o('file').click();
+o('file').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  const check=x=>{if(!x)throw Error();};
+  try{
+    check(file.size<1800000);
+    const q=JSON.parse(await file.text());
+    check(q.schema===provided.schema&&q.card===provided.card&&q.revision===provided.revision);
+    check(Array.isArray(q.entries)&&q.entries.length>=provided.entries.length&&q.entries.length<=order.length);
+    const allowed=labels();
+    for(const [i,r] of q.entries.entries()){
+      check(r.slot===i+1&&typeof r.day==='string'&&/^\d{4}-\d\d-\d\d$/.test(r.day)&&
+        (!i||r.day>=q.entries[i-1].day)&&typeof r.session==='string'&&r.session.trim()&&r.session.length<=50);
+      for(const key in allowed)check(typeof r[key]==='string'&&Object.hasOwn(allowed[key][1],r[key])&&
+        (key==='eligible'||r.eligible==='yes'||r[key]==='?'));
+      check(!('note' in r)||(typeof r.note==='string'&&r.note.length<=300));
+      check(r.day>=o('day').min&&r.day<=o('day').max&&new Date(r.day).toISOString().slice(0,10)===r.day);
+      check(!(['winner','replyMiss'].includes(r.finish)&&r.end==='loss'||
+        ['passed','ownMiss'].includes(r.finish)&&r.end==='win'));
+      check(Object.keys(r).every(k=>['day','session','slot','note',...Object.keys(allowed)].includes(k)));
+    }
+    if((editing||dirty||entries.length>q.entries.length)&&!confirm(l('Replace current entries with this file?','用此文件替换本页记录？')))return;
+    entries=q.entries;dirty=false;reset(entries.length);notice(l('Resumed from your file.','已从记录文件恢复。'));
+  }catch{notice(l('Choose the JSON saved from this card revision.','请选择本版训练卡保存的 JSON 文件。'),true);}
+};
+let expanded=false;
+window.addEventListener('beforeprint',()=>{expanded=o('plan').open;o('plan').open=true;});
+window.addEventListener('afterprint',()=>{o('plan').open=expanded;});
+o('paper').onclick=()=>window.print();
+window.addEventListener('beforeunload',e=>{if(editing||dirty){e.preventDefault();e.returnValue='';}});
+reset(pos);
+</script>
+</html>

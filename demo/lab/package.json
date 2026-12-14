@@ -1,0 +1,12 @@
+{
+  "name": "courtside-review",
+  "private": true,
+  "description": "Browser build for reviewed demonstration matches",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@mediabunny/aac-encoder": "1.66.7",
+    "mediabunny": "1.66.7",
+    "pyodide": "0.29.3"
+  }
+}

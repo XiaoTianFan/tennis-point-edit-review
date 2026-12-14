@@ -35,7 +35,18 @@ def initialize(plan, directory, base=None):
         asset['path'] = str((base / asset['path']).resolve())
         info = probe(asset['path'])
         video = next(s for s in info['streams'] if s['codec_type'] == 'video')
-        if asset.get('timing') != 'cfr-proxy' or video['r_frame_rate'] != video['avg_frame_rate']:
+        if asset.get('timing') == 'cfr-original':
+            from local_media import direct_media
+            if asset['path'] != asset.get('originalPath') or asset.get('sourceStartSeconds') != 0:
+                raise ValueError('Direct media must use the full original')
+            # Recheck even on a hand-edited plan. Never trust a claimed CFR
+            # original just because its metadata path is valid.
+            verified = direct_media(asset['path'])
+            if (verified['sourceIdentity']['sha256'] != asset.get('sourceIdentity', {}).get('sha256')
+                    or verified['sourceMapping'] != asset.get('sourceMapping')):
+                raise ValueError('Direct source changed. Check its identity and presentation clock.')
+            asset.update(verified)
+        elif asset.get('timing') != 'cfr-proxy' or video['r_frame_rate'] != video['avg_frame_rate']:
             raise ValueError('Prepare a CFR asset with the media command first')
         settings = source_settings(info)
         for key in ('fps', 'width', 'height', 'audio'):
@@ -76,11 +87,24 @@ def pick_directory(initial):
         raise ValueError('Native folder picker unavailable; enter the folder path instead')
     return json.loads(result.stdout)['directory']
 
-def make_server(directory, port=0):
-    store = Store(directory)
-    store.get()
+def make_server(directory, port=0, library=None, also=()):
+    # One launched session can expose an explicit list of review directories.
+    # Bind every request (including media, thumbnails and export polling) to
+    # an opaque key. There is no process-global "current" project.
+    catalog, entries, paths, identities = [], {}, set(), set()
+    for folder in (directory, *also):
+        source = Store(folder)
+        value = source.get()
+        identity = value.get('projectId')
+        if source.directory in paths or (identity and identity in identities):
+            raise ValueError('Choose distinct projects, each with its own project identity')
+        paths.add(source.directory)
+        if identity:
+            identities.add(identity)
+        key = hashlib.sha256(str(identity or source.directory).encode()).hexdigest()[:24]
+        catalog.append(dict(id=key, title=value['title']))
+        entries[key] = (source, {'state': 'idle'}, identity)
     token = secrets.token_urlsafe(32)
-    job = {'state': 'idle'}
     job_lock = threading.Lock()
     frame_lock = threading.Lock()
     picker_lock = threading.Lock()
@@ -108,6 +132,18 @@ def make_server(directory, port=0):
                 return False
             supplied = self.headers.get('X-Session-Token') or parse_qs(urlparse(self.path).query).get('token', [''])[0]
             return secrets.compare_digest(supplied, token)
+
+        def project_scope(self):
+            ids = parse_qs(urlparse(self.path).query, keep_blank_values=True).get('project')
+            if ids is None and len(entries) == 1:
+                ids = [catalog[0]['id']]
+            if not ids or len(ids) != 1 or ids[0] not in entries:
+                raise ValueError('Select one open project')
+            store, job, identity = entries[ids[0]]
+            project = store.get()
+            if identity != project.get('projectId'):
+                raise ValueError('Project identity changed. Restart the review session.')
+            return store, job, project
 
         def send_file(self, path, mime=None, ranges=False):
             path = Path(path)
@@ -158,7 +194,13 @@ def make_server(directory, port=0):
         def do_GET(self):
             try:
                 route = unquote(urlparse(self.path).path)
-                public = {'/': 'index.html', '/app.js': 'app.js', '/model.js': 'model.js', '/review.js': 'review.js', '/vision-review.js': 'vision-review.js', '/timeline.js': 'timeline.js', '/player.js': 'player.js', '/style.css': 'style.css', '/i18n.js': 'i18n.js', '/view-state.js': 'view-state.js'}
+                public = {'/': 'index.html', '/app.js': 'app.js', '/connection.js': 'connection.js', '/model.js': 'model.js', '/review.js': 'review.js', '/vision-review.js': 'vision-review.js', '/timeline.js': 'timeline.js', '/player.js': 'player.js', '/style.css': 'style.css', '/i18n.js': 'i18n.js', '/view-state.js': 'view-state.js'}
+                for asset in ('court.css', 'coach.css', 'coach.js', 'coach-plots.js', 'coach-panel.js',
+                              'coach-ui.js', 'coach-form.js', 'coach-streak.js', 'coach-map.js', 'coach-compare.js',
+                              'coach-stats.mjs', 'coach-labels.mjs', 'coach-brief.mjs', 'coach-tactics.mjs',
+                              'coach-zones.mjs', 'coach-court.js', 'coach-rallies.js', 'coach-practice.js',
+                              'coach-movement.mjs'):
+                    public['/' + asset] = asset
                 if route in public or route == '/favicon.ico':
                     if self.headers.get('Host') != f'127.0.0.1:{self.server.server_port}':
                         self.reply({'error': 'Invalid host'}, 403)
@@ -167,14 +209,20 @@ def make_server(directory, port=0):
                         self.send_response(204)
                         self.end_headers()
                         return
-                    self.send_file(WEB / public[route], 'text/javascript; charset=utf-8' if route.endswith('.js') else None)
+                    self.send_file(WEB / public[route], 'text/javascript; charset=utf-8' if route.endswith(('.js', '.mjs')) else None)
                     return
                 if not self.authorized():
                     self.reply({'error': 'Open the launch URL containing this session token'}, 403)
                     return
-                p = store.get()
+                if route == '/api/projects':
+                    self.reply(catalog)
+                    return
+                store, job, p = self.project_scope()
                 if route == '/api/project':
                     self.reply(p)
+                elif route == '/api/coach':
+                    from coach import bundle
+                    self.reply(bundle(store, library))
                 elif route == '/api/context':
                     self.reply({**context(p), 'projectPath': str(store.path)})
                 elif route == '/api/job':
@@ -215,11 +263,56 @@ def make_server(directory, port=0):
                     self.reply({'error': 'Invalid session or origin'}, 403)
                     return
                 size = int(self.headers.get('Content-Length', '0'))
-                if not 0 < size <= 2_000_000:
+                if not 0 < size <= (32_000_000 if urlparse(self.path).path == '/api/coach' else 2_000_000):
                     raise ValueError('Invalid request size')
                 data = json.loads(self.rfile.read(size))
                 route = urlparse(self.path).path
-                if route == '/api/operation':
+                store, job, p = self.project_scope()
+                if route == '/api/coach':
+                    from coach import bundle
+                    self.reply(bundle(store, library, data))
+                elif route == '/api/coach/practice':
+                    from coach_practice import practice
+                    self.reply(practice(store, library, data))
+                elif route == '/api/coach/map':
+                    from coach_record import check_view, keyed
+                    p = store.get()
+                    self.reply(check_view({**data, 'confirmed': False}, keyed(p['assets'], 'asset'),
+                                          Fraction(str(p['fps']))))
+                elif route == '/api/coach/transfer':
+                    from coach_pan import transfer
+                    from coach_record import load, keyed
+                    p = store.get()
+                    saved = load(store, p)
+                    if (saved['stale'] or p['revision'] != data['revision'] or
+                            saved['revision'] != data['coachRevision']):
+                        raise Conflict('Reload before transferring a map')
+                    view = keyed(saved['record']['views'], 'view')[data['viewId']]
+                    self.reply(transfer(p, view, data['reference'], data['target'],
+                                        lower_graphics=data.get('lowerGraphics', False)))
+                elif route in ('/api/coach/motion', '/api/coach/paint'):
+                    from coach_measure import motion, paint
+                    p = store.get()
+                    if data['revision'] != p['revision']:
+                        raise Conflict('Reload before checking the camera')
+                    if route == '/api/coach/paint':
+                        self.reply(paint(p, data['view'], data['at']))
+                    else:
+                        self.reply(motion(p, data['view'], data['start'], data['stop']))
+                elif route in ('/api/coach/trace', '/api/coach/streak'):
+                    from coach_record import load
+                    from coach_measure import preview_track
+                    p = store.get()
+                    saved = load(store, p)
+                    if (saved['stale'] or p['revision'] != data['revision'] or
+                            saved['revision'] != data['coachRevision']):
+                        raise Conflict('Reload before checking ball centres')
+                    if route == '/api/coach/streak':
+                        from coach_streak import streak
+                        self.reply(streak(p, saved['record'], data['draft']))
+                    else:
+                        self.reply(preview_track(p, saved['record'], data['draft']))
+                elif route == '/api/operation':
                     self.reply(store.apply(data['revision'], data['operation']))
                 elif route == '/api/handoff':
                     with store.locked():
@@ -268,9 +361,11 @@ def make_server(directory, port=0):
                     self.reply(job.copy(), 202)
                 else:
                     self.reply({'error': 'Not found'}, 404)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
             except Conflict as e:
                 self.reply({'error': str(e)}, 409)
-            except (ValueError, KeyError, TypeError, StopIteration, OSError) as e:
+            except (ValueError, KeyError, TypeError, StopIteration, OSError, ImportError) as e:
                 self.reply({'error': str(e) or 'Invalid operation'}, 400)
 
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
@@ -287,9 +382,16 @@ def main():
     media.add_argument('source'); media.add_argument('output'); media.add_argument('--fps')
     media.add_argument('--width', type=int, help='Working width within 1080p; final output size is independent'); media.add_argument('--start', type=float, default=0)
     media.add_argument('--duration', type=float)
+    direct = sub.add_parser('direct', help='Bind a compatible full CFR MP4 without transcoding')
+    direct.add_argument('source')
+    direct.add_argument('output', help='New .media.json path')
+    direct.add_argument('--seek-copy', help='Optional new MP4 with a safer seek index if needed. No transcoding.')
     init = sub.add_parser('init'); init.add_argument('plan'); init.add_argument('directory', nargs='?')
     add_create_arguments(init)
     serve = sub.add_parser('serve'); serve.add_argument('directory'); serve.add_argument('--port', type=int, default=0); serve.add_argument('--open', action='store_true')
+    serve.add_argument('--library', type=Path, help='Opt in to local coaching history at this SQLite path')
+    serve.add_argument('--also', action='append', default=[], type=Path, metavar='PROJECT',
+                       help='Add a project to the editor and coaching selector. Repeat for more.')
     inspect = sub.add_parser('context'); inspect.add_argument('directory'); inspect.add_argument('--output')
     update = sub.add_parser('update'); update.add_argument('directory'); update.add_argument('plan'); update.add_argument('--expected-revision', type=int, required=True)
     bind = sub.add_parser('bind-sources', help='Accept current original bytes for an unambiguous legacy full-source grid')
@@ -321,6 +423,9 @@ def main():
         result['browser'] = 'Render a small project to verify Chromium or the selected installed browser channel'
     elif args.command == 'media':
         result = prepare_media(args.source, args.output, args.fps, args.width, args.start, args.duration)
+    elif args.command == 'direct':
+        from local_media import direct_media
+        result = direct_media(args.source, args.output, args.seek_copy)
     elif args.command == 'init':
         if args.directory and any((args.work_dir, args.outputs_root, args.job_id, args.source)):
             parser.error('Use either an exact project directory or workspace options, not both')
@@ -329,7 +434,7 @@ def main():
         p = initialize(plan, directory, Path(args.plan).resolve().parent)
         result = {'project': str(Path(directory).resolve() / 'project.json'), 'revision': p['revision']}
     elif args.command == 'serve':
-        server = make_server(args.directory, args.port)
+        server = make_server(args.directory, args.port, args.library, args.also)
         write(Path(args.directory) / 'session.json', {'url': server.launch_url})
         print(server.launch_url, flush=True)
         if args.open:
