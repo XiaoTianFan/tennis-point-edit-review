@@ -16,3 +16,10 @@ repository maintenance files, not extra instructions to inject into a match.
 - Import a full exported snapshot using the sync helper's dry run first. Resolve
   conflicts instead of overwriting local edits. Keep account binding private.
 - Publication to GitHub is separate from local preparation. Never embed tokens.
+
+## Shared match replay work
+
+For the cross-project exporter, start with the
+[handoff instructions](CONTRIBUTING.md#match-replay-handoff). Claim `video`
+before editing, use the assigned branch and run the publishing guard. Keep
+routine editing jobs and account skill synchronization independent of this work.

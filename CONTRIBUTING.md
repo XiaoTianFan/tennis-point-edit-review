@@ -23,3 +23,18 @@ browser interaction. Cover full/review view mapping, long-timeline fit, known
 and unassigned games, and user-requested exports with confirmations absent.
 Keep the agent's unsolicited-render policy separate from user export controls;
 updating a running server requires a restart, not only a browser reload.
+
+## Match replay handoff
+
+For shared integration work, read the [coordination guide](https://github.com/XiaoTianFan/Tenmulate/tree/main/collaboration),
+[decisions](https://github.com/XiaoTianFan/Tenmulate/issues/5) and
+[video thread](https://github.com/XiaoTianFan/Tenmulate/issues/6).
+Claim `video` on the [board](https://github.com/XiaoTianFan/Tenmulate/tree/coordination).
+Use a separate branch and PR here. Recheck ownership before publishing and
+leave a checkpoint and handoff. Keep all real evidence and private links local.
+
+This project's first deliverable is a separate, reviewed export using the
+[shared draft and synthetic example](https://github.com/XiaoTianFan/Tenmulate/tree/main/collaboration/match).
+Preserve source timestamps, identity, review state and gaps. Give both readers
+the same bytes. Propose format changes in the decision thread. Keep the editable
+project and existing transfer format intact.
