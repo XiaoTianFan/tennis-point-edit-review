@@ -23,7 +23,7 @@ from local_model import keyed, review_payload
 
 SCHEMA = 'tennis-match-analysis/v1-draft.1'
 PLAN = 'courtside-source-selection/v1'
-MAX_BYTES = 16 * 1024 * 1024
+MAX_BYTES = 32 * 1024 * 1024
 ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
 SHA = re.compile(r'[0-9a-f]{64}')
 
@@ -347,8 +347,9 @@ def compile_match(project, record, plan, clock, ids, match_ref):
     ), dict(report)
 
 
-def encode(data):
+def encode(data, *, max_mib=32):
     """Deterministic UTF-8, one LF. Keep small coordinates and floor events inline."""
+    check(max_mib in (16, 32), 'Choose a 16 or 32 MiB limit')
 
     def pretty(value, depth=0):
         pad = '  ' * depth
@@ -363,5 +364,6 @@ def encode(data):
         return left + '\n' + ',\n'.join(pad + '  ' + child for child in children) + '\n' + pad + right
 
     body = (pretty(data) + '\n').encode('utf-8')
-    check(len(body) <= MAX_BYTES, 'Analysis exceeds 16 MiB. Choose a smaller excerpt')
+    check(len(body) <= min(MAX_BYTES, max_mib * 1024 * 1024),
+          f'Analysis exceeds {max_mib} MiB. Review the selection or use a compatible larger reader')
     return body

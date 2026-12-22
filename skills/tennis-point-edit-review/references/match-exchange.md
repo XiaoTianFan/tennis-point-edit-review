@@ -6,12 +6,12 @@
 
 先保存本地工程和[逐拍记录](coach-record.md)。核对原片绑定、球员、机位和所有受影响的更正。只使用能识别实战顺序的录像。不要把剪后集锦、回放或慢动作当作原片。若只有片段，说明实际覆盖范围。双打、多源、同分切镜不能直接合并进本版格式。
 
-导出要用本地 Python 环境、FFmpeg、ffprobe 和 Node 24 LTS。需要拟合时安装 SciPy。首次在工程及技能之外单独准备可信的[共享校验器](https://github.com/XiaoTianFan/Tenmulate/tree/bd6e2970bb51f3ace25e4067fc5a4709d06369e7/collaboration/match)。只从官方仓库取固定提交，切勿执行分析附件里提供的脚本。完成后可离线导出。
+导出要用本地 Python 环境、FFmpeg、ffprobe 和 Node 24 LTS。需要拟合时安装 SciPy。首次在工程及技能之外单独准备可信的[共享校验器](https://github.com/XiaoTianFan/Tenmulate/tree/233ac4df10952f730135ccb164a6321f061f0423/collaboration/match)。只从官方仓库取固定提交，切勿执行分析附件里提供的脚本。完成后可离线导出。
 
 ```sh
 git clone -c core.autocrlf=false --filter=blob:none --sparse https://github.com/XiaoTianFan/Tenmulate.git ../replay-kit
 git -C ../replay-kit sparse-checkout set collaboration
-git -C ../replay-kit checkout --detach bd6e2970bb51f3ace25e4067fc5a4709d06369e7
+git -C ../replay-kit checkout --detach 233ac4df10952f730135ccb164a6321f061f0423
 npm --prefix ../replay-kit ci --ignore-scripts
 kit=../replay-kit/collaboration/match
 node "$kit/check.mjs"
@@ -38,6 +38,8 @@ python scripts/coach.py WORK/edit match-draft WORK/selection.json
 python scripts/coach.py WORK/edit match-export WORK/series --selection WORK/selection.json --kit "$kit"
 ```
 
+新版校验器支持最大 32 MiB 的分析 JSON。旧版接收端请在导出命令末尾加 `--max-mib 16`。超限时停止导出，保留原始工程和已发布版本，不会自动删减逐分记录。选择文件和私有编号表仍限 16 MiB。
+
 用新目录开始，沿用同一目录更正。默认 `matchRef` 为空。只有比赛服务已提供对应的不含个人信息的编号，才在第一版传 `--match-ref`。不要填人名、文件名或链接。命令汇报文件路径、摘要、版次、实际拍数与各类缺口。核查 `outsideSelection`、`candidates`、`unrepresentable` 及 `unavailableTracks` 对应的缺失情况。需要时回到原记录补核。
 
 更正示例。先保存、核对工程变更，重做选择并复核。取上一版的实际摘要，勿自行重排 JSON 或修改旧版。
@@ -54,7 +56,7 @@ python scripts/coach.py WORK/edit match-export WORK/series --selection WORK/sele
 
 ## 时间与证据
 
-`tennis-match-analysis/v1-draft.1` 使用 UTF-8，最大 16 MiB。原片身份取实际字节 SHA-256 和大小。时间从原片容器起点算起，毫秒区间左闭右开。工作片裁切偏移加回一次，已核原声与原片时钟可保留帧间事件。其他标记回查实际播放画面的原始展示时间戳。变帧率不能用工作帧号直接除以标称帧率。时刻碰撞或来源不符时回原片核对，不人为平移。
+`tennis-match-analysis/v1-draft.1` 使用 UTF-8，最大 32 MiB。原片身份取实际字节 SHA-256 和大小。时间从原片容器起点算起，毫秒区间左闭右开。工作片裁切偏移加回一次，已核原声与原片时钟可保留帧间事件。其他标记回查实际播放画面的原始展示时间戳。变帧率不能用工作帧号直接除以标称帧率。时刻碰撞或来源不符时回原片核对，不人为平移。
 
 只导出 `reviewed` 且有明确置信度的击球。发球须知尝试次数，擦网重发不换次，一发失误后才是二发。严格核实发球到终结拍的连续关系。逐分胜者只取已解决的本地复核，未知留空，不由最后一拍、转播、统计或模拟结果补出。剪辑、复核和训练库保持原状。
 
