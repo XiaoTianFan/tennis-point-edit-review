@@ -402,19 +402,19 @@ def _review_intersections(found, h, shape, marks):
     return found, limited
 
 
-def paint(project, view, at):
-    """Search a single displayed original image around a reviewer-supplied map."""
+def paint(project, view, at, *, auto=False):
+    """Search the original either independently or around a rough map."""
     from coach_lines import crossings
     from coach_record import check_view, event_map
     assets = keyed(project['assets'], 'asset')
     check(number(at) and view['start'] <= at < view['stop'], 'Choose a time in this view')
     fps = Fraction(str(project['fps']))
     cal = event_map(check_view({**view, 'confirmed':False}, assets, fps), at)
-    check('preview' in cal, 'Mark four distributed floor intersections on this view or frame first')
+    check(auto or 'preview' in cal, 'Mark four distributed floor intersections on this view or frame first')
     marks = view['marks']
     if 'keyframes' in view:
         n = math.floor(at*float(fps)+1e-7)
-        marks = next(item['marks'] for item in view['keyframes'] if item['frame'] == n)
+        marks = next((item['marks'] for item in view['keyframes'] if item['frame'] == n), {})
         at = float(n/fps)
     asset = assets[view['assetId']]
     fingerprint = verify_original(asset)
@@ -429,6 +429,11 @@ def paint(project, view, at):
     if 'keyframes' in view:
         check(abs(t-at) < .0001, 'Working and source frames differ. Check the paint by hand.')
     gray = _gray(asset,frame,display[0])
+    if auto:
+        from coach_court import automatic
+        report = automatic(gray, dict(marks=marks, supports=view['supports']))
+        unchanged(fingerprint)
+        return dict(kind='court', t=t, viewId=view['id'], sourceSha256=fingerprint['sha256'], **report)
     h = cal['preview']
     found, limited = _review_intersections(crossings(gray, h), h, gray.shape, marks)
     unchanged(fingerprint)
@@ -465,3 +470,26 @@ def transitions(project, record, view_id, observations):
           'Use one continuous camera view for the whole track')
     return dict(kind='turns', status='review_required', viewId=view_id,
                 candidates=candidates, sourceSha256=asset['sourceIdentity']['sha256'])
+
+def corrections(project, view, start, stop):
+    """Propose per-source-frame transforms with an independently checked first frame."""
+    from coach_record import check_view
+    from coach_court import CameraCorrection, reviewed_camera
+    assets = keyed(project["assets"], "asset")
+    check_view(view, assets, Fraction(str(project["fps"])))
+    check(number(start) and number(stop) and view["start"] <= start < stop <= view["stop"]
+          and stop-start <= 15, "Choose up to 15 seconds from the reviewed reference frame")
+    asset = assets[view["assetId"]]
+    fingerprint = verify_original(asset)
+    origin = Fraction(asset["sourceMapping"]["originSeconds"])
+    camera, rows = None, []
+    for t, frame, display in _frames(asset, origin, start, stop - 1e-6):
+        gray = _gray(asset, frame, display[0])
+        if camera is None:
+            camera = reviewed_camera(gray, view)
+            tracker = CameraCorrection(gray, view["marks"])
+        rows.append(dict(t=t, **tracker.estimate(gray)))
+    unchanged(fingerprint)
+    check(rows, "No visible source frames")
+    return dict(kind="corrections", status="review_required", viewId=view["id"], reference=rows[0]["t"],
+                sourceSha256=fingerprint["sha256"], calibration=camera, samples=rows)

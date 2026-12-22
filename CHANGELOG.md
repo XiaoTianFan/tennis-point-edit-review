@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.22-v28.4
+
+- Open reviewed singles points locally in Tenmulate, then append new reviewed batches with predecessor and prefix checks.
+- Compare independent court detection to manual marks and optionally stabilize observed frames during export. Keep raw annotations intact.
+- Share local decodes across observations. Keep GPU tracking optional and compare reviewed pilot costs before continuing. Use sound only to narrow visually identified contact windows.
+
 ## 2026.12.22-v28.3
 
 - Export and verify up to 32 MiB of reviewed singles analysis with the updated Tenmulate kit.

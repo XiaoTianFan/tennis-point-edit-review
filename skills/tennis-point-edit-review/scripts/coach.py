@@ -586,6 +586,10 @@ def main():
     exchange.add_argument('--kit', type=Path, required=True, help='Trusted local Tenmulate collaboration/match folder')
     exchange.add_argument('--max-mib', type=int, choices=(16, 32), default=32,
                           help='Analysis size ceiling in MiB. Use 16 for older readers (default 32)')
+    exchange.add_argument('--stabilize-view', action='append', metavar='ID',
+                          help='Cross-check confirmed marks and stabilize observed frames for this export')
+    exchange.add_argument('--through', type=int, metavar='N', help='Export a reviewed prefix through point slot N')
+    exchange.add_argument('--follow-dir', type=Path, help='Publish cumulative analysis JSON to a dedicated local folder')
     exchange.add_argument('--previous', help='Last published package SHA-256 for a correction')
     exchange.add_argument('--match-ref', help='Optional opaque reference issued by the match service')
     resume = sub.add_parser('restore', help='Open a saved study against the exact original MP4')
@@ -610,6 +614,10 @@ def main():
                        help='Propose marks for a blank frame in a moving view')
     measure.add_argument('--lower-graphics',action='store_true',
                          help='Exclude the bottom fifth during transfer for a fixed score or logo')
+    which.add_argument('--auto-court', type=float, metavar='SECONDS',
+                       help='Find a court independently and check it against manual marks')
+    which.add_argument('--correct-camera', action='store_true',
+                       help='Propose source-frame corrections from a confirmed manual reference')
     which.add_argument('--lines-at', type=float, help='Suggest painted line intersections at source seconds')
     which.add_argument('--track', type=Path, help='One dense track in view coordinates for event hints')
     measure.add_argument('--radius', type=int, default=24)
@@ -659,7 +667,8 @@ def main():
         try:
             result = (draft(store, args.output) if args.action == 'match-draft' else
                       export(store, args.output, args.selection, args.kit, args.previous, args.match_ref,
-                             max_mib=args.max_mib))
+                             max_mib=args.max_mib, through=args.through, follow_dir=args.follow_dir,
+                             stabilize_views=args.stabilize_view))
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
             parser.error(str(exc))
         print(json.dumps(result, ensure_ascii=False))
@@ -728,6 +737,13 @@ def main():
             check(args.view and args.start is None and args.stop is None, 'Use --view ID --transfer FROM TO')
             values = transfer(p, keyed(data['record']['views'], 'view')[args.view], *args.transfer,
                               lower_graphics=args.lower_graphics)
+        elif args.auto_court is not None:
+            check(args.view and args.start is None and args.stop is None, 'Use --view ID --auto-court SECONDS')
+            values = paint(p, keyed(data['record']['views'], 'view')[args.view], args.auto_court, auto=True)
+        elif args.correct_camera:
+            from coach_measure import corrections
+            check(args.view, 'Select a camera view')
+            values = corrections(p, keyed(data['record']['views'], 'view')[args.view], args.start, args.stop)
         elif args.lines_at is not None:
             check(args.view and args.start is None and args.stop is None, 'Use --view ID and --lines-at SECONDS')
             values = paint(p, keyed(data['record']['views'], 'view')[args.view], args.lines_at)

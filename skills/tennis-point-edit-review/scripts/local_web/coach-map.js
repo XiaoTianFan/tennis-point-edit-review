@@ -6,7 +6,7 @@ export function mapChecks({view,revision,checks,l,name,api,run,media,seek,time,s
   const scan=box('c-scan'),guide=box('c-guide');
   scan.setAttribute('role','status');
   guide.setAttribute('role','status');
-  let queue=[],instant,limited,reviewing=0;
+  let queue=[],instant,limited,reviewing=0,automatic=false,validated=false;
   const marks=()=>JSON.stringify(view.marks);
   const warn=()=>Boolean(checks.get(scope)?.movement);
   function describeMotion(){
@@ -63,26 +63,44 @@ export function mapChecks({view,revision,checks,l,name,api,run,media,seek,time,s
     const use=button(l('Use point','采用此点'),()=>next(true),'primary');
     use.dataset.use='true';
     const hint=before?l('Move by ','移动 ')+measure(distance,' px'):l('New mark','新增标记');
+    const independent=automatic&&!validated;
     guide.replaceChildren(row(heading(name(key)),small(hint+' · '+queue.length+' '+l('left','项待核'))),
       line(l('Gold marks the stripe centre. Check thick edges by hand. Skip hidden corners.',
         '金圈标记白线中心。粗线外沿请手动核准。遮挡处跳过。')),
-      row(use,button(l('Skip','跳过'),()=>next(false)),button(l('Finish','结束'),()=>{reset();show(null);},'link')));
+      ...independent?[line(l('Preview only. Mark six or more spread-out intersections by hand and check again.',
+        '当前仅预览。请手动标记至少六个分散的交点，再次核对。'))]:[],
+      row(independent?null:use,button(independent?l('Next','下一个'):l('Skip','跳过'),()=>next(false)),button(l('Finish','结束'),()=>{reset();show(null);},'link')));
     if(limited)guide.append(line(l('Far lines overlap in the search area. Only missing near marks are suggested.',
       '远端线条过密，仅提示近端缺失点。')));
     show({key,xy});
   }
-  const find=button(l('Find painted lines','查找场线'),()=>run(async()=>{
+  const checkLines=auto=>run(async()=>{
     media.pause();reset();show(null);
-    const seq=reviewing;
+    const seq=reviewing,saved=marks();
     const at=time();
     guide.textContent=l('Checking paint at ','核对场线 ')+stamp(at);
     let result;
-    try{result=await api('/api/coach/paint',{view,at,revision});}
+    try{result=await api('/api/coach/paint',{view,at,revision,auto});}
     finally{if(seq===reviewing)guide.replaceChildren();}
-    if(!media.isConnected||seq!==reviewing||time()!==at)return;
+    if(!media.isConnected||seq!==reviewing||time()!==at||saved!==marks())return;
+    automatic=auto;validated=result.comparison==='agree';
+    if(auto&&result.status==='conflict'){
+      const entries=Object.entries(result.differencePx).sort((a,b)=>b[1]-a[1]);
+      const worst=entries[0];
+      guide.textContent=l('Court maps disagree. Check the frame and manual marks. ',
+        '自动标定与手动标定不一致。请核对画面和手工标记。')+(worst?name(worst[0])+' · '+measure(worst[1],' px'):'');
+      return;
+    }
+    if(auto&&result.status==='ambiguous'){
+      guide.textContent=l('Multiple courts fit. Use the manual map.','可能有多个场地。请使用手动标定。');return;
+    }
     instant=result.t;limited=result.nearOnly;
     queue=Object.entries(result.candidates).sort(([a],[b])=>Number(!!view.marks[a])-Number(!!view.marks[b]));
     if(!queue.length){
+      if(validated){
+        guide.textContent=l('Maps agree. Largest difference ','两次标定一致。最大偏差 ')+
+          measure(Math.max(...Object.values(result.differencePx)),' px');return;
+      }
       guide.textContent=l('No clear intersections. Try a clearer frame or mark by hand.',
         '未找到清晰交点。请换一个时刻或手动标记。');
       if(limited)guide.append(line(l('Far lines too close. Check existing marks by hand.','远端过密。请手动核对已有标记。')));
@@ -93,7 +111,11 @@ export function mapChecks({view,revision,checks,l,name,api,run,media,seek,time,s
         '工作帧与原片时钟不一致，请手动核对场线。');return;
     }
     seek(instant);advance();
-  }));
+  });
+  const find=button(l('Find painted lines','查找场线'),()=>checkLines(false));
+  const auto=button(l('Check court automatically','自动核对场地'),()=>checkLines(true));
+  auto.title=l('Checks an end-court view independently of your marks. Requires OpenCV.',
+    '独立识别底线视角的场地，并与手动标记对照。需 OpenCV。');
   find.title=l('After four rough corners, check the original at this moment.','粗标四个角点后，在当前原片画面核对场线。');
   function refresh(preview){
     find.disabled=!preview?.preview;
@@ -108,7 +130,7 @@ export function mapChecks({view,revision,checks,l,name,api,run,media,seek,time,s
     if(use&&use.textContent!==label)use.textContent=label;
     return visible;
   }
-  return {node:box('c-mapchecks',row(find,single?null:inspect),guide,single?null:scan),refresh,onFrame,warn,reset};
+  return {node:box('c-mapchecks',row(auto,find,single?null:inspect),guide,single?null:scan),refresh,onFrame,warn,reset};
 }
 
 // A moving camera has one editing frame at a time. Moving the playhead only

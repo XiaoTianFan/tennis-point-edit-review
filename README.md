@@ -99,7 +99,25 @@ reviewed study covers the entire point inventory.
 python "$coach" WORK/edit match-export WORK/series --selection WORK/selection.json --kit "$kit"
 ```
 
-Open `WORK/series/r0000000001/analysis.json` directly in Match Replay.
+In Match Replay select **Open JSON** and choose
+`WORK/series/r0000000001/analysis.json`. You can also drop it onto the page.
+Playback is local. No ratings account or video render is required.
+
+For long recordings, use a new series and add `--through 1 --follow-dir WORK/points`
+to the first export. Increase the count as more point slots are reviewed.
+Choose **Follow a review folder** in a supporting browser, or append each
+revision manually. Corrections to earlier points require reopening the file.
+Keep the private series separate. The follow directory contains cumulative
+analysis files only.
+
+Use the built-in agent first. For a shaky end-court view, compare **Check
+court automatically** with independent manual controls. After confirming the
+first frame, `--stabilize-view VIEW` applies small camera and lens corrections
+to a copy of the reviewed observations at export. Optional local CUDA tracking
+has a [measured pilot](skills/tennis-point-edit-review/references/optional-vision.md)
+that includes review time and reuses its checkpoint. Audio can refine visually
+located contacts. It cannot establish which court produced a sound.
+
 The updated kit supports 32 MiB of analysis. Pass `--max-mib 16` to
 `match-export` for older readers. Oversized exports fail without losing points.
 For an authorized handoff, send only the JSON and convey the expected
@@ -175,7 +193,7 @@ explicit confirmation, including in continuous mode. The [cleanup workflow](skil
 preserves original media, the final video, statistics, the reopenable project and
 its dependencies, and all skill content; it verifies integrity and reports net freed space.
 
-The current skill is **2026.12.22-v28.3**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
+The current skill is **2026.12.22-v28.4**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
 
 The previous release combined the local endpoint/vision/review improvements with the cloud v27.0 serve-speed pipeline. The [integration record](docs/v27-integration.md) describes the retained behavior and validation boundaries.
 

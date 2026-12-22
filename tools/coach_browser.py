@@ -307,6 +307,9 @@ def exercise(tab,server,store,artifacts):
     click('Largest shift')
     click('Reference')
     snap('map')
+    click('Check court automatically')
+    expect(panel.locator('.c-guide')).to_contain_text('Maps agree', timeout=25000)
+    assert read(store.directory/'coach.json') == latest
     click('Find painted lines')
     expect(panel.get_by_role('button',name='Use point')).to_be_visible(timeout=25000)
     snap('paint')

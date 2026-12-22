@@ -42,6 +42,25 @@ python scripts/coach.py WORK/edit match-export WORK/series --selection WORK/sele
 
 用新目录开始，沿用同一目录更正。默认 `matchRef` 为空。只有比赛服务已提供对应的不含个人信息的编号，才在第一版传 `--match-ref`。不要填人名、文件名或链接。命令汇报文件路径、摘要、版次、实际拍数与各类缺口。核查 `outsideSelection`、`candidates`、`unrepresentable` 及 `unavailableTracks` 对应的缺失情况。需要时回到原记录补核。
 
+在 [Tenmulate](https://tenmulate.xiaotianfanx.com/match-replay) 选择「打开 JSON」或将 `analysis.json` 拖到复盘页。在设备上直接查看，无需 YM、视频、另附摘要或预渲染。经比赛记录下载的文件仍可用独立摘要核对。
+
+如有晃动且已完成[双重核对](coach-measurements.md)，可在导出命令加 `--stabilize-view VIEW`，多个机位分别指定。只对该固定机位的已核观测帧和机位首帧重读原图。先核对手工确认的首帧标记，再按真实显示时间校正工作副本内的像素，重新拟合后报告 `stabilizedPictures`。不修改原标注、原始时钟或比分。未确认、切镜或配准不稳时停止本次校正，复核后重试，或按原手动流程分开导出。不要对已稳定到参考图的坐标重复校正。
+
+## 边核边看
+
+可选。在新系列内先交付少数已核的分。按已核顺序累计导出，`--through N` 含前 N 个位置，已知缺分也占位置。最后一次可省略此参数。以下例子适用于已核前四分、总共至少四个位置的选择文件。
+
+```sh
+python scripts/coach.py WORK/edit match-export WORK/series --selection WORK/selection.json --kit "$kit" --through 1 --follow-dir WORK/points
+python scripts/coach.py WORK/edit match-export WORK/series --selection WORK/selection.json --kit "$kit" --through 4 --follow-dir WORK/points
+```
+
+选工程和私有系列以外的专用本地目录。每版包含完整前缀，在同一文件系统内用硬链接一次发布，依次为 `r0000000001.json`、`r0000000002.json` 等。标注未完成或后续选择有改动时重新起草并复核，已交付前缀须完全一致。追加时自动核对前版原字节摘要。发布中断后原样重试。文件系统不支持硬链接时，使用系列中的独立分析 JSON。
+
+浏览器提供「跟随分析文件夹更新」时选择 `WORK/points`，仅授予读取权限。也可手动打开首版，再按版本逐个追加。等待新分时开启连续播放可自动续播。旧分更正、重排、换源或跳版须重新打开完整文件，不能自动替换已看的分。不要共享整个工作目录。
+
+## 更正
+
 更正示例。先保存、核对工程变更，重做选择并复核。取上一版的实际摘要，勿自行重排 JSON 或修改旧版。
 
 ```sh
