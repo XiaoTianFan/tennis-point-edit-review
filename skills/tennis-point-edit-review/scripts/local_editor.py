@@ -296,7 +296,7 @@ def make_server(directory, port=0, library=None, also=()):
                     if data['revision'] != p['revision']:
                         raise Conflict('Reload before checking the camera')
                     if route == '/api/coach/paint':
-                        self.reply(paint(p, data['view'], data['at']))
+                        self.reply(paint(p, data['view'], data['at'], auto=data.get('auto') is True))
                     else:
                         self.reply(motion(p, data['view'], data['start'], data['stop']))
                 elif route in ('/api/coach/trace', '/api/coach/streak'):

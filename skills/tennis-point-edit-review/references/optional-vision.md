@@ -42,6 +42,25 @@ agent 路线。未验证的 checkpoint 兼容性会报错，不偷偷换模型�
 溢出转换；阈值及处理方法写入 provenance。模型训练数据的机位、帧率和
 遮挡分布不保证覆盖当前素材。运行时不训练、不填补失踪球。
 
+## 本机 GPU 试跑（可跳过）
+
+能直接判读就跳过。仅在本地有可用模型、已知 GPU 规格且同一段落确实有望更快时，选择球检测或球与人体联合跟踪。不要在每段新录像上固定跑两遍。未知硬件、短片、只需定性回答、缓存已足够时沿用原生方式。
+
+```sh
+python scripts/cv_gpu.py
+python scripts/cv_gpu.py --probe
+```
+
+第一条只返回原生建议。第二条仅按需查看本地 CUDA 型号、计算能力、并行单元数、运行时及总量与可用显存。设备规格不能单独证明加速。若有可比的原生耗时，按下方 WASB 配置示例准备本地文件。球与人体联合检测时合并 `players`。对选用的模块显式指定 `"device":"cuda"`。首块须能代表同机位难度，`chunkFrames` 为 24–600 且为 `3*batch` 的倍数。否则跳过。取首块原生判读到同等可用结果的实测秒数，不用猜测值。
+
+```sh
+python scripts/cv_gpu.py --pilot --source "$input" --directory "$run" --config "$config" --native-seconds "$native_seconds"
+# 核对球、可见性、人体（如有）、触拍时刻、遮挡和误检后，计入人工核查与修正秒数。
+python scripts/cv_gpu.py --continue-gpu --source "$input" --directory "$run" --config "$config" --review-seconds "$review_seconds" --quality-checked
+```
+
+只有质量已核、配置及设备一致、空闲显存至少为试跑峰值的 1.2 倍，且原生耗时除以试跑与复核总耗时至少为 1.2 时才继续。这个余量是保守的选择门槛，长片还要考虑不同镜头的难度。试跑包含冷启动、解码、数据传输、模型与写盘。沿用已提交的首块，无需重跑。试跑阶段的 `native` 表示等候核查。继续请求仍返回 `native` 时，停止加速。低质量、超时、缺权重、切镜或运行失败均回到原生复核。两个手段的观察都不能直接改写比分或已采用判断。
+
 ## 证据契约
 
 ### 全长WASB观察与恢复
@@ -61,7 +80,7 @@ PyTorch/CUDA；FP16仅在CUDA使用，不改变全局环境或其他服务。
 {"module":"/absolute/wasb/src/models/hrnet.py",
  "modelConfig":"/absolute/wasb/src/configs/model/wasb.yaml",
  "weights":"/absolute/models/tennis_best.pth.tar",
- "device":"cuda","half":true,"batch":4,"threads":4,
+ "device":"cpu","half":false,"batch":4,"threads":4,
  "chunkFrames":1800,"maxFrames":1000000,"threshold":0.5,"crops":[null]}
 ```
 
@@ -105,7 +124,7 @@ python "<skill>/scripts/cv_stream.py" "<input>" "<work>/stream-run" --config "<w
  "threshold":0.15,"nmsIoU":0.7,"maxDetections":32,"crops":[null]}}
 ```
 
-此对象合并到上方WASB配置；仍使用`cv_stream.py`命令。权重必须是预先
+此对象合并到上方WASB配置。CPU 使用 `cv_stream.py`，CUDA 使用下述试跑入口。权重必须是预先
 核实来源的纯Tensor state_dict，`weights_only=True`严格加载。
 架构JSON含`stateSha256`和`architecture`，前者须匹配权重，后者为经过
 来源审查的Ultralytics PoseModel定义；本接口不转换任意pickle，也不

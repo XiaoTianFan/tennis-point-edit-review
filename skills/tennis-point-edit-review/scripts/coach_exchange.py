@@ -305,7 +305,7 @@ def point(row, ranges, evidence, call, ids, clock, derived, report):
     )
 
 
-def compile_match(project, record, plan, clock, ids, match_ref):
+def compile_match(project, record, plan, clock, ids, match_ref, *, stabilize_views=None):
     check(
         match_ref is None or isinstance(match_ref, str) and ID.fullmatch(match_ref),
         'Use only the opaque match reference provided by the match service',
@@ -319,9 +319,15 @@ def compile_match(project, record, plan, clock, ids, match_ref):
     for shot in record['shots']:
         by_point[shot['pointId']].append(shot)
     reviewed = [s for s in record['shots'] if s['pointId'] in requested and s['status'] == 'reviewed']
+    stabilized = {}
+    if stabilize_views:
+        from coach_stabilize import stabilize
+        reviewed, maps, stabilized = stabilize(project, record, reviewed, maps, clock, stabilize_views)
     derived = derive(dict(record, shots=reviewed), maps)
     calls = {c['pointId']: c for c in review_payload(project)['rows']}
     report = Counter()
+    if stabilized:
+        report['stabilizedPictures'] = sum(stabilized.values())
     points = []
     cursor = 0
     for row, ranges in selected:

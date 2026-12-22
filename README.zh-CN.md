@@ -50,6 +50,8 @@ python scripts/local_editor.py serve ../../outputs/first --library ../../outputs
 
 用[单打分析导出](skills/tennis-point-edit-review/references/match-exchange.md)从已核的单源工程生成独立文件。在 [Match Replay](https://tenmulate.xiaotianfanx.com/match-replay) 打开 `analysis.json`，可从双方视角回看、换边和试打。缺分保留原位置，证据不足的球路留空。更正后可接续上一版，原片、工程、核分与批准状态不变。无需账号，导出过程不上传资料。另见[合成录像与双版本演示](README.md#export-a-reviewed-match-to-tenmulate)。
 
+在「打开 JSON」中可直接选文件。长片可用 `--through 1 --follow-dir WORK/points` 先发布第一分，随后增加累计位置数。浏览器支持时选择「跟随分析文件夹更新」，其他浏览器可逐版追加。更正已发布的分须重新打开。机位轻微移动时先独立手标，再用「自动核对场地」交叉验证。确认后可按需在导出时加 `--stabilize-view VIEW`。本地 GPU 跟踪只在[对比试跑](skills/tennis-point-edit-review/references/optional-vision.md)显示有收益且质量已核时继续。
+
 ## 全场剪辑与计分
 
 ![计分板、球速和说明的合成示例](docs/images/scoreboard.png)
@@ -99,7 +101,7 @@ python tools/validate.py
 npm run check:adapters
 ```
 
-工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.22-v28.3**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
+工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.22-v28.4**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
 
 上版合并本地端点检查、视觉证据与集成复核改进，以及云端v27.0发球估速流水线；保留范围和验证边界见[集成记录](docs/v27-integration.md)。
 

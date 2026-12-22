@@ -217,7 +217,11 @@ def main():
     parser.add_argument('source');parser.add_argument('directory');parser.add_argument('--config',required=True)
     parser.add_argument('--resume',action='store_true');parser.add_argument('--stop-after-chunks',type=int)
     args=parser.parse_args()
-    result=scan(args.source,args.directory,read(args.config),args.resume,args.stop_after_chunks)
+    from cv_gpu import requested
+    config = read(args.config)
+    if requested(config):
+        parser.error("For local CUDA, use cv_gpu.py --pilot and --continue-gpu after comparing native review")
+    result=scan(args.source,args.directory,config,args.resume,args.stop_after_chunks)
     print(json.dumps(dict(status=result['status'],coverage=result.get('coverage'),runId=result['runId']),ensure_ascii=False))
 
 

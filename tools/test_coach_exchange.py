@@ -621,6 +621,65 @@ class RevisionTests(unittest.TestCase):
         record['shots'][0].update(patches)
         save(self.store, record, load(self.store, self.store.get())['revision'])
 
+    def test_follow_publishes_validated_prefix_only(self):
+        folder = self.root / 'points'
+        first = self.send(follow_dir=folder, through=1)
+        body = (folder / 'r0000000001.json').read_bytes()
+        self.assertEqual(Path(first['file']).read_bytes(), body)
+        self.assertEqual(parse(body)['coverage'], 'excerpt')
+        self.assertEqual(len(parse(body)['points']), 1)
+        self.assertTrue(self.send(follow_dir=folder, through=1)['unchanged'])
+        second = self.send(follow_dir=folder, through=2)
+        full = read(second['followFile'])
+        self.assertEqual(full['revision'], 2)
+        self.assertEqual(full['previousSha256'], sha(body))
+        self.assertEqual(full['points'][:1], parse(body)['points'])
+        self.assertEqual(len(full['points']), 2)
+        self.assertEqual(sorted(f.name for f in folder.iterdir()), ['r0000000001.json', 'r0000000002.json'])
+        self.assertTrue(self.send(follow_dir=folder)['unchanged'])
+        with self.assertRaisesRegex(ValueError, 'append'):
+            self.send(follow_dir=folder, through=1, previous=second['sha256'])
+
+    def test_folder_metadata_is_ignored_but_other_records_stay_private(self):
+        folder = self.root / 'follow'
+        self.send(follow_dir=folder, through=1)
+        (folder/'.DS_Store').write_bytes(b'opaque metadata')
+        (folder/'draft.json').write_bytes(b'not a reviewed revision')
+        with self.assertRaisesRegex(ValueError, 'dedicated folder'):
+            self.send(follow_dir=folder)
+        (folder/'draft.json').unlink()
+        self.assertEqual(self.send(follow_dir=folder)['revision'], 2)
+        self.assertEqual((folder/'.DS_Store').read_bytes(), b'opaque metadata')
+
+    def test_follow_prevents_unreviewed_replacement_or_private_files(self):
+        folder = self.root / 'points'
+        for path in (self.output / 'public', self.store.directory, self.root):
+            with self.assertRaises(ValueError):
+                self.send(follow_dir=path, through=1)
+        for count in (0, 3, True):
+            with self.assertRaises(ValueError):
+                self.send(follow_dir=folder, through=count)
+        self.assertFalse(self.output.exists())
+        first = self.send(follow_dir=folder, through=1)
+        self.change(confidence='low')
+        self.redraft('changed.json')
+        with self.assertRaisesRegex(ValueError, 'append'):
+            self.send(follow_dir=folder)
+        self.assertEqual(len(list(self.output.iterdir())), 1)
+        self.send(previous=first['sha256'])
+        with self.assertRaisesRegex(ValueError, 'append'):
+            self.send(follow_dir=folder)
+
+    def test_follow_can_recover_after_copy_failed(self):
+        folder = self.root / 'points'
+        with patch.object(series, '_publish', side_effect=OSError('busy')), self.assertRaises(OSError):
+            self.send(follow_dir=folder, through=1)
+        self.assertFalse(folder.exists())
+        self.assertTrue(self.send(follow_dir=folder, through=1)['unchanged'])
+        (folder/'r0000000001.json').write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'predecessor'):
+            self.send(follow_dir=folder)
+
     def test_preserve_original_project_archive_and_permissions(self):
         def snapshot():
             return {

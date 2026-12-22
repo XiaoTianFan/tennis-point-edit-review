@@ -243,7 +243,64 @@ def draft(store, output):
     return dict(points=len(plan['points']), coverage=plan['coverage'])
 
 
-def export(store, output, selection, kit, previous=None, match_ref=None, *, max_mib=32):
+def _check_append(old, data):
+    previous = old['points']
+    check(old['coverage'] == 'excerpt' and len(data['points']) > len(previous)
+          and data['points'][:len(previous)] == previous
+          and all(data[k] == old[k] for k in ('surface', 'players', 'matchRef', 'recording')),
+          'Follow only appends reviewed points. Export corrections separately and reopen manually')
+
+
+def _publication(folder, root, store, data, old, body, retry):
+    """Check the flat, analysis-only folder before committing either side."""
+    folder = safe_path(folder)
+    for private in (root, store.directory):
+        check(not folder.is_relative_to(private) and not private.is_relative_to(folder),
+              'Use a dedicated follow folder outside the series and project')
+    if old and not retry:
+        _check_append(old, data)
+    index = data['revision']
+    name = f'r{index:010d}.json'
+    target = safe_path(folder / name)
+    if folder.exists():
+        check(folder.is_dir(), 'Expected a local follow directory')
+        # Opening the folder in Finder or Explorer can create metadata
+        # between exports. Never read or transfer these sidecars.
+        entries = {p.name for p in folder.iterdir()
+                   if p.name not in {'.DS_Store', 'Thumbs.db', 'desktop.ini'}}
+        if name in entries:
+            check(retry and read_bytes(target, analysis=True) == body, 'Published revision already differs')
+            entries.remove(name)
+        check(len(entries) == index - 1 and all(f'r{i:010d}.json' in entries for i in range(1, index)),
+              'Use a dedicated folder with the earlier revisions only')
+    if index > 1:
+        prior = read_bytes(folder / f'r{index-1:010d}.json', analysis=True)
+        check(sha(prior) == data['previousSha256'], 'The follow folder has a different predecessor')
+        if retry:
+            # A manual correction cannot bypass the prefix check via a retry.
+            earlier = parse(prior)
+            _check_append(earlier, data)
+    return target
+
+
+def _publish(target, body):
+    """Expose only complete validated bytes, without overwriting a competing writer."""
+    target.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
+    safe_path(target)
+    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        pending = Path(temp) / 'pending'
+        with pending.open('xb') as stream:
+            stream.write(body)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.link(pending, target)
+        except FileExistsError:
+            check(read_bytes(target, analysis=True) == body, 'Published revision changed')
+
+
+def export(store, output, selection, kit, previous=None, match_ref=None, *, max_mib=32,
+           through=None, follow_dir=None, stabilize_views=None):
     """Append at most one immutable revision. Retries return the identical file."""
     root = safe_path(output)
     check(
@@ -253,6 +310,12 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
     check(previous is None or SHA.fullmatch(previous), 'Expected the previous 64-digit SHA-256')
     selection_bytes = read_bytes(selection)
     plan = parse(selection_bytes)
+    if through is not None:
+        check(type(through) is int and isinstance(plan, dict) and isinstance(plan.get('points'), list)
+              and 1 <= through <= len(plan['points']) <= 2000
+              and plan.get('coverage') in ('excerpt', 'whole-match'), 'Choose a valid reviewed point count')
+        if through < len(plan['points']):
+            plan = dict(plan, points=plan['points'][:through], coverage='excerpt')
     with store.locked():
         project, record = snapshot(store)
     old, head, prior = load_series(root)
@@ -264,7 +327,7 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
     clock, identity = original_clock(project['assets'][0], project['fps'])
     check(not old or old['recording'] == clock.recording, 'Different source. Start a new series')
     ids = Identities(project, record, old['analysisId'] if old else secrets.token_hex(16), prior)
-    data, report = compile_match(project, record, plan, clock, ids, match_ref)
+    data, report = compile_match(project, record, plan, clock, ids, match_ref, stabilize_views=stabilize_views)
     if old:
         data.update(revision=old['revision'], previousSha256=old['previousSha256'])
     body = encode(data, max_mib=max_mib)
@@ -272,6 +335,9 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
     if retry:
         check(previous in (None, head, old['previousSha256']), 'Stale predecessor')
     elif old:
+        if follow_dir is not None and previous is None:
+            _check_append(old, data)
+            previous = head
         check(previous == head, 'Correction requires --previous with the latest exact package SHA-256')
         check(old['revision'] < 2**31 - 1, 'Revision limit reached')
         data.update(revision=old['revision'] + 1, previousSha256=head)
@@ -279,6 +345,9 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
     checksum = sha(body)
     revision = data['revision']
     target = root / f'r{revision:010d}'
+    publication = None
+    if follow_dir is not None:
+        publication = _publication(follow_dir, root, store, data, old, body, retry)
     result = dict(
         file=str(target / 'analysis.json'), revision=revision, sha256=checksum, unchanged=retry, **report
     )
@@ -314,4 +383,7 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
                     new.mkdir(mode=0o700)
                     stage.rename(new / target.name)
                     new.rename(root)
+            if publication is not None:
+                _publish(publication, body)
+                result['followFile'] = str(publication)
     return result
