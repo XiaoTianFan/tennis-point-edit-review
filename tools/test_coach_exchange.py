@@ -392,14 +392,42 @@ class ReviewEvidence(unittest.TestCase):
             parse(b'{"field":1,"fiel\\u0064":2}')
         with self.assertRaisesRegex(ValueError, 'Nonfinite'):
             parse(b'{"field":NaN}')
-        with self.assertRaisesRegex(ValueError, '16 MiB'), patch.object(series, 'MAX_BYTES', 8):
+        with self.assertRaisesRegex(ValueError, '16 MiB'), patch.object(series, 'LOCAL_BYTES', 8):
             series.read_bytes(Path(__file__))
         plan = self.prepare()
         plan['points'][0]['url'] = 'https://example.invalid/'
         with self.assertRaisesRegex(ValueError, 'pointId'):
             self.compile(plan)
-        with self.assertRaisesRegex(ValueError, '16 MiB'), patch('coach_exchange.MAX_BYTES', 64):
+        with self.assertRaisesRegex(ValueError, '32 MiB'), patch('coach_exchange.MAX_BYTES', 64):
             encode(self.compile())
+
+    def test_analysis_ceiling_does_not_expand_private_inputs(self):
+        mib = 1024 * 1024
+        self.assertEqual(series.MAX_BYTES, 32 * mib)
+        self.assertEqual(series.LOCAL_BYTES, 16 * mib)
+        # The encoder adds quotes and a final LF. No large fixture is checked in.
+        exact = encode('x' * (32 * mib - 3))
+        self.assertEqual(len(exact), 32 * mib)
+        with self.assertRaisesRegex(ValueError, '32 MiB'):
+            encode('x' * (32 * mib - 2))
+        with self.assertRaisesRegex(ValueError, '16 MiB'):
+            encode('x' * (16 * mib - 2), max_mib=16)
+        with self.assertRaisesRegex(ValueError, '16 or 32'):
+            encode({}, max_mib=64)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'boundary.json'
+            path.write_bytes(exact)
+            self.assertEqual(series.read_bytes(path, analysis=True), exact)
+            with self.assertRaisesRegex(ValueError, '16 MiB'):
+                series.read_bytes(path)
+            with path.open('ab') as stream:
+                stream.write(b' ')
+            with self.assertRaisesRegex(ValueError, '32 MiB'):
+                series.read_bytes(path, analysis=True)
+
+    def test_compatible_limit_does_not_change_bytes(self):
+        data = self.compile()
+        self.assertEqual(encode(data, max_mib=16), encode(data))
 
     def test_unrelated_views_and_doubles_refused(self):
         self.record['lineup'] = []
@@ -782,6 +810,20 @@ class RevisionTests(unittest.TestCase):
 
 
 class ReaderSafety(unittest.TestCase):
+    def test_legacy_reader_does_not_receive_an_oversized_export(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(series.subprocess, 'run') as call:
+            script = Path(tmp) / 'check.mjs'
+            script.write_bytes(b'// old')
+            analysis = Path(tmp) / 'analysis.json'
+            analysis.write_bytes(b' ' * 9)
+            with (
+                patch.object(series, 'LOCAL_BYTES', 8),
+                patch.dict(series.READERS, {sha(script.read_bytes()): {}}),
+                self.assertRaisesRegex(ValueError, 'reader supports 16 MiB'),
+            ):
+                series.conformance(tmp, analysis)
+            call.assert_not_called()
+
     def test_fail_closed_if_node_did_not_invoke_the_checker(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(series.subprocess, 'run') as call:
             path = Path(tmp) / 'check.mjs'

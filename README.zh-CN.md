@@ -46,6 +46,8 @@ python scripts/local_editor.py serve ../../outputs/first --library ../../outputs
 
 ## 在 Tenmulate 复盘
 
+新版分析 JSON 上限为 32 MiB。对方使用旧版时，加上 `--max-mib 16` 导出兼容文件。
+
 用[单打分析导出](skills/tennis-point-edit-review/references/match-exchange.md)从已核的单源工程生成独立文件。在 [Match Replay](https://tenmulate.xiaotianfanx.com/match-replay) 打开 `analysis.json`，可从双方视角回看、换边和试打。缺分保留原位置，证据不足的球路留空。更正后可接续上一版，原片、工程、核分与批准状态不变。无需账号，导出过程不上传资料。另见[合成录像与双版本演示](README.md#export-a-reviewed-match-to-tenmulate)。
 
 ## 全场剪辑与计分
@@ -97,7 +99,7 @@ python tools/validate.py
 npm run check:adapters
 ```
 
-工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.22-v28.2**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
+工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.22-v28.3**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
 
 上版合并本地端点检查、视觉证据与集成复核改进，以及云端v27.0发球估速流水线；保留范围和验证边界见[集成记录](docs/v27-integration.md)。
 

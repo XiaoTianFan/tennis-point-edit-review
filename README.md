@@ -75,13 +75,13 @@ It works from one bound recording. A missing point keeps its slot. A partial
 rally keeps the contacts you reviewed. Official scoring stays separate.
 
 For the optional `tennis-match-analysis/v1-draft.1` export, use Node 24 LTS.
-Install the [shared checker](https://github.com/XiaoTianFan/Tenmulate/tree/bd6e2970bb51f3ace25e4067fc5a4709d06369e7/collaboration/match)
+Install the [shared checker](https://github.com/XiaoTianFan/Tenmulate/tree/233ac4df10952f730135ccb164a6321f061f0423/collaboration/match)
 once in a separate trusted checkout. Run these commands from this repository's root.
 
 ```sh
 git clone -c core.autocrlf=false --filter=blob:none --sparse https://github.com/XiaoTianFan/Tenmulate.git ../replay-kit
 git -C ../replay-kit sparse-checkout set collaboration
-git -C ../replay-kit checkout --detach bd6e2970bb51f3ace25e4067fc5a4709d06369e7
+git -C ../replay-kit checkout --detach 233ac4df10952f730135ccb164a6321f061f0423
 npm --prefix ../replay-kit ci --ignore-scripts
 kit=../replay-kit/collaboration/match
 coach=skills/tennis-point-edit-review/scripts/coach.py
@@ -100,6 +100,8 @@ python "$coach" WORK/edit match-export WORK/series --selection WORK/selection.js
 ```
 
 Open `WORK/series/r0000000001/analysis.json` directly in Match Replay.
+The updated kit supports 32 MiB of analysis. Pass `--max-mib 16` to
+`match-export` for older readers. Oversized exports fail without losing points.
 For an authorized handoff, send only the JSON and convey the expected
 `analysis.sha256` separately. Keep the selection, `private.json` and the series
 directory private. The recording has its own identity and access controls.
@@ -173,7 +175,7 @@ explicit confirmation, including in continuous mode. The [cleanup workflow](skil
 preserves original media, the final video, statistics, the reopenable project and
 its dependencies, and all skill content; it verifies integrity and reports net freed space.
 
-The current skill is **2026.12.22-v28.2**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
+The current skill is **2026.12.22-v28.3**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
 
 The previous release combined the local endpoint/vision/review improvements with the cloud v27.0 serve-speed pipeline. The [integration record](docs/v27-integration.md) describes the retained behavior and validation boundaries.
 

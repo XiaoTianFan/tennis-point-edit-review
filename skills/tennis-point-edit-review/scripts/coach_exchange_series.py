@@ -101,7 +101,14 @@ class Identities:
 # Execute a locally installed, reviewed contract only. Do not vendor a divergent
 # schema or execute a script selected by a match, a project or a downloaded file.
 SCHEMA_SHA = '5219bd071ae1c7e239b2a9b3322141dcb2f8f75980174cefc0d3b2189ea40cb4'
+LARGE_READER = '296761515c607dc0adf8748727f8d82f4a79ed0b8fdad1a491e3205c1cc637e2'
+LOCAL_BYTES = 16 * 1024 * 1024
 READERS = {
+    # 233ac4d, 32 MiB ceiling for analysis only, same draft and schema
+    LARGE_READER: {
+        'decode.mjs': '3f24b3360ffd65ca19eaabc54cddb59c1b67ef7ab6ffdf612c5b0a8135c18527',
+        'view.mjs': 'f8f25c69a47c0a127984f9fbea8eda99f50cfbb5e908696b984cede60cde316c',
+    },
     # bd6e297, initial shared baseline
     'a001425f3bde5b448d3182cdd410ad04e6f0eaa85e16520051e735d57e196541': {},
     # d8b82e2, same interface, browser and CLI decoder
@@ -116,13 +123,15 @@ def sha(body):
     return hashlib.sha256(body).hexdigest()
 
 
-def read_bytes(path):
+def read_bytes(path, *, analysis=False):
     file = safe_path(path)
     check(file.is_file(), 'Missing exchange file')
-    check(file.stat().st_size <= MAX_BYTES, 'File exceeds 16 MiB')
+    limit = MAX_BYTES if analysis else LOCAL_BYTES
+    message = 'Analysis exceeds 32 MiB' if analysis else 'File exceeds 16 MiB'
+    check(file.stat().st_size <= limit, message)
     with file.open('rb') as stream:
-        body = stream.read(MAX_BYTES + 1)
-    check(len(body) <= MAX_BYTES, 'File exceeds 16 MiB')
+        body = stream.read(limit + 1)
+    check(len(body) <= limit, message)
     return body
 
 
@@ -154,6 +163,8 @@ def conformance(kit, filename):
     script = folder / 'check.mjs'
     key = sha(read_bytes(script))
     check(key in READERS, 'Use the reviewed Tenmulate checker')
+    if key != LARGE_READER:
+        check(filename.stat().st_size <= LOCAL_BYTES, 'This reader supports 16 MiB. Update the reviewed kit')
     for name, expected in {'schema.json': SCHEMA_SHA, **READERS[key]}.items():
         check(sha(read_bytes(folder / name)) == expected, 'Shared reader or schema changed')
     result = subprocess.run(
@@ -174,7 +185,7 @@ def load_series(root):
         check(folders, 'For a new analysis series, choose a new directory')
         for expected, folder in enumerate(folders, 1):
             check(folder.name == f'r{expected:010d}' and folder.is_dir(), 'Missing revision or unrelated file')
-            body = read_bytes(folder / 'analysis.json')
+            body = read_bytes(folder / 'analysis.json', analysis=True)
             checksum = sha(body)
             data = parse(body)
             check(
@@ -232,7 +243,7 @@ def draft(store, output):
     return dict(points=len(plan['points']), coverage=plan['coverage'])
 
 
-def export(store, output, selection, kit, previous=None, match_ref=None):
+def export(store, output, selection, kit, previous=None, match_ref=None, *, max_mib=32):
     """Append at most one immutable revision. Retries return the identical file."""
     root = safe_path(output)
     check(
@@ -256,7 +267,7 @@ def export(store, output, selection, kit, previous=None, match_ref=None):
     data, report = compile_match(project, record, plan, clock, ids, match_ref)
     if old:
         data.update(revision=old['revision'], previousSha256=old['previousSha256'])
-    body = encode(data)
+    body = encode(data, max_mib=max_mib)
     retry = bool(old and sha(body) == head)
     if retry:
         check(previous in (None, head, old['previousSha256']), 'Stale predecessor')
@@ -264,7 +275,7 @@ def export(store, output, selection, kit, previous=None, match_ref=None):
         check(previous == head, 'Correction requires --previous with the latest exact package SHA-256')
         check(old['revision'] < 2**31 - 1, 'Revision limit reached')
         data.update(revision=old['revision'] + 1, previousSha256=head)
-        body = encode(data)
+        body = encode(data, max_mib=max_mib)
     checksum = sha(body)
     revision = data['revision']
     target = root / f'r{revision:010d}'
@@ -278,12 +289,12 @@ def export(store, output, selection, kit, previous=None, match_ref=None):
         path = stage / 'analysis.json'
         path.write_bytes(body)
         conformance(kit, path)
-        check(sha(read_bytes(path)) == checksum, 'Analysis changed during validation')
+        check(sha(read_bytes(path, analysis=True)) == checksum, 'Analysis changed during validation')
         (stage / 'analysis.sha256').write_text(checksum + '\n', encoding='ascii', newline='')
         state = ids.state()
         private = dict(sha256=checksum, ids=state, checksum=digest([checksum, state]))
         index = json.dumps(private, separators=(',', ':')).encode()
-        check(len(index) <= MAX_BYTES, 'ID history exceeds 16 MiB')
+        check(len(index) <= LOCAL_BYTES, 'ID history exceeds 16 MiB')
         (stage / 'private.json').write_bytes(index)
         with store.locked():
             now, current = snapshot(store)

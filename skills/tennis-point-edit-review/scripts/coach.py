@@ -584,6 +584,8 @@ def main():
     exchange.add_argument('output', type=Path, help='Separate local series directory, reused for corrections')
     exchange.add_argument('--selection', type=Path, required=True, help='Reviewed match-draft selection')
     exchange.add_argument('--kit', type=Path, required=True, help='Trusted local Tenmulate collaboration/match folder')
+    exchange.add_argument('--max-mib', type=int, choices=(16, 32), default=32,
+                          help='Analysis size ceiling in MiB. Use 16 for older readers (default 32)')
     exchange.add_argument('--previous', help='Last published package SHA-256 for a correction')
     exchange.add_argument('--match-ref', help='Optional opaque reference issued by the match service')
     resume = sub.add_parser('restore', help='Open a saved study against the exact original MP4')
@@ -656,7 +658,8 @@ def main():
         from coach_exchange_series import draft, export
         try:
             result = (draft(store, args.output) if args.action == 'match-draft' else
-                      export(store, args.output, args.selection, args.kit, args.previous, args.match_ref))
+                      export(store, args.output, args.selection, args.kit, args.previous, args.match_ref,
+                             max_mib=args.max_mib))
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
             parser.error(str(exc))
         print(json.dumps(result, ensure_ascii=False))
