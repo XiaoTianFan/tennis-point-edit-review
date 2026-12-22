@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026.12.22-v28.3
+
+- Export and verify up to 32 MiB of reviewed singles analysis with the updated Tenmulate kit.
+- Use `--max-mib 16` with older readers. Preserve revision bytes, reject oversized files without truncation and keep private metadata limits unchanged.
+
+## 2026.12.22-v28.2
+
+- Export reviewed, single-recording singles points for Tenmulate Match Replay. Keep gaps, changeovers, serve attempts, original presentation times and supported court estimates.
+- Review a private source selection before export. Keep the analysis file and its digest separate from the editable study, identity map, recording and approvals.
+- Reuse point and contact references across corrections. Validate versioned output against the shared reader and exercise two revisions with a generated recording.
+
 ## 2026.12.14-v28.1
 
 - Preserve continuous sound across adjoining chapter and point markers on the same source. Keep short fades at genuine cuts and silent holds.

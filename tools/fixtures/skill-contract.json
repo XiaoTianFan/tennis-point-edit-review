@@ -1367,6 +1367,9 @@
       "path": "references/coach-record.md"
     },
     {
+      "path": "references/match-exchange.md"
+    },
+    {
       "path": "references/coach-measurements.md"
     },
     {
@@ -1383,6 +1386,15 @@
     },
     {
       "path": "scripts/coach.py"
+    },
+    {
+      "path": "scripts/coach_exchange.py"
+    },
+    {
+      "path": "scripts/coach_exchange_clock.py"
+    },
+    {
+      "path": "scripts/coach_exchange_series.py"
     },
     {
       "path": "scripts/coach_export.py"
