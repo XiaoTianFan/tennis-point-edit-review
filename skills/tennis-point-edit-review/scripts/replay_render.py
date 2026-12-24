@@ -15,7 +15,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 from coach_exchange import SHA, SCHEMA, check
-from coach_exchange_series import conformance, export, parse, read_bytes, sha
+from coach_exchange_series import conformance, export, parse, read_bytes, sha, unpack_replay
 from delivery import SDR, publish_movie, verify_movie
 from job_workspace import safe_path
 from local_model import Store
@@ -90,6 +90,7 @@ def engine_request(route, origin, assets):
 
 def inputs(args):
     """Check all local bytes before giving the browser any file handles."""
+    check(not args.replay_file or args.project, "Use --replay-file with --project")
     check(not args.projections or args.cues, "Lower-confidence projections require a local cues file")
     use_edit = args.cut == "editor"
     check(not use_edit or args.cues, "Editor cut requires local replay cues")
@@ -123,6 +124,7 @@ def inputs(args):
             args.kit,
             previous=args.previous,
             replay_cues=args.cues,
+            replay_file=args.replay_file,
             edited_video=movie,
             edit_receipt=args.edit_receipt,
         )
@@ -224,7 +226,7 @@ def options(args, count):
         1.1 <= args.eye_height <= 2.3
         and 0 <= args.setback <= 2.5
         and (args.fov == 0 or 50 <= args.fov <= 135)
-        and 0 <= args.tracking <= 1,
+        and 0 <= args.tracking <= 1.25,
         "Check eye height, setback, field of view and tracking",
     )
     check(
@@ -232,6 +234,17 @@ def options(args, count):
         "Use --cut highlights to select a stroke or actor",
     )
     extra = {}
+    if args.video_below:
+        check(args.layout in STACKED, "Use --video-below with a comparison")
+        extra["videoBelow"] = True
+    camera = dict(height=args.eye_height, setback=args.setback, fov=args.fov, tracking=args.tracking)
+    for key, gain, limit in (("ballFocus", args.ball_focus, 2), ("opponentFocus", args.opponent_focus, 2),
+                             ("targetFocus", args.target_focus, 2), ("splitStep", args.split_step, 1),
+                             ("footwork", args.footwork, 1)):
+        if gain is not None:
+            check(args.layout in ("pov", "comparison"), "Use first-person view for head movement")
+            check(0 <= gain <= limit, f"Use {key} from 0 to {limit}")
+            camera[key] = gain
     check(
         args.court_fov is None or (args.orbit and 35 <= args.court_fov <= 135),
         "Use --court-fov 35 to 135 with --orbit for a fixed 3D lens",
@@ -269,7 +282,7 @@ def options(args, count):
         stroke=args.stroke,
         retainTiming=args.retain_timing or args.layout == "diagram",
         projections=args.projections,
-        camera=dict(height=args.eye_height, setback=args.setback, fov=args.fov, tracking=args.tracking),
+        camera=camera,
     )
 
 
@@ -1029,9 +1042,25 @@ def portable_movie(path, result, audio, *, approved=None):
 
 
 def deliver(args):
+    if args.replay:
+        check(not any((args.cues, args.cues_sha256, args.sha256, args.replay_file)),
+              "The replay JSON already binds the analysis and cues. Omit separate files and hashes")
+        body, cues = unpack_replay(args.replay)
+        with tempfile.TemporaryDirectory() as temp:
+            local = argparse.Namespace(**vars(args))
+            local.replay = None
+            local.analysis, local.cues = Path(temp) / "analysis.json", Path(temp) / "cues.json"
+            local.sha256, local.cues_sha256 = sha(body), sha(cues)
+            local.analysis.write_bytes(body)
+            local.cues.write_bytes(cues)
+            # Use the full existing analysis, evidence, movie and receipt checks.
+            return deliver(local)
     options(args, args.last or 1)
     if args.engine:
         check(not (args.attach or args.open), "--engine requires an isolated browser")
+        check(not args.video_below and args.tracking <= 1 and all(x is None for x in
+              (args.ball_focus, args.opponent_focus, args.target_focus, args.split_step, args.footwork)),
+              "These camera and stack settings require the current site. Omit the legacy --engine.")
         args.engine_assets = read_engine(args.engine)
         args.site = VIRTUAL_SITE
     trusted(args.site)
@@ -1110,6 +1139,8 @@ def parser():
     origin = p.add_mutually_exclusive_group(required=True)
     origin.add_argument("--project", type=Path)
     origin.add_argument("--analysis", type=Path)
+    origin.add_argument("--replay", type=Path, help="Local replay JSON with analysis and cues")
+    p.add_argument("--replay-file", type=Path, help="Also save a local replay JSON with --project")
     p.add_argument("--series", type=Path)
     p.add_argument("--selection", type=Path)
     p.add_argument("--previous")
@@ -1158,7 +1189,12 @@ def parser():
     p.add_argument("--eye-height", type=float, default=1.64)
     p.add_argument("--setback", type=float, default=0.86)
     p.add_argument("--fov", type=float, default=0, help="Horizontal degrees. 0 for adaptive.")
-    p.add_argument("--tracking", type=float, default=1)
+    p.add_argument("--tracking", type=float, default=1, help="Head response, 0 to 1.25 (default 1)")
+    for name in ("ball-focus", "opponent-focus", "target-focus"):
+        p.add_argument("--" + name, type=float, help="Relative first-person attention, 0 to 2 (default 1)")
+    for name in ("split-step", "footwork"):
+        p.add_argument("--" + name, type=float, help="First-person movement, 0 to 1 (default 0)")
+    p.add_argument("--video-below", action="store_true", help="Stack the match video below the replay")
     engine = p.add_mutually_exclusive_group()
     engine.add_argument("--site", default=SITE)
     engine.add_argument(
