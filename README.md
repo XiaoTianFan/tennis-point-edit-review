@@ -99,9 +99,34 @@ reviewed study covers the entire point inventory.
 python "$coach" WORK/edit match-export WORK/series --selection WORK/selection.json --kit "$kit"
 ```
 
-In Match Replay select **Open JSON** and choose
+In Match Replay select **Upload JSON** and choose
 `WORK/series/r0000000001/analysis.json`. You can also drop it onto the page.
 Playback is local. No ratings account or video render is required.
+
+### Deliver the movie
+
+For a requested first-person movie, use the local client with a reviewed
+selection. It requires a Tenmulate build with replay API v1. The client
+imports into an empty tab, checks the analysis identity, renders the selected
+points and fully decodes the saved MP4. The receipt records the points
+included and skipped. A sample cannot satisfy this request.
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python skills/tennis-point-edit-review/scripts/replay_render.py WORK/pov.mp4 \
+  --project WORK/edit --selection WORK/selection.json --series WORK/replay-series \
+  --cues WORK/replay.json --kit "$kit" --viewer A --layout pov
+```
+
+For stacked comparison use `--layout comparison --recording WORK/original.mp4`.
+The original must match the exact file used for analysis. Use `--cut full`,
+the default compact cut, or `--cut highlights --actor viewer --stroke return`.
+Use `--site http://127.0.0.1:4173/match-replay` for a trusted local site.
+Pass `--attach` only for a user-designated loopback debugging session. The
+optional `--replay-cues` file from `match-export` carries local timing,
+handedness, movement and validated launch evidence. Keep it outside the
+shared series and the follow folder. The shared JSON format is unchanged.
 
 For long recordings, use a new series and add `--through 1 --follow-dir WORK/points`
 to the first export. Increase the count as more point slots are reviewed.
@@ -145,6 +170,14 @@ TENNIS_MATCH_KIT="$kit" python -B -m unittest tools.test_coach_exchange
 ```
 
 ## Full match editing
+
+Use `local_editor.py scorecards` with the current ledger revision and reviewed
+score input to build pre-point labels. The original edit stays available
+when using **Trim prep & failed attempts** or `render --play-only`. Review the
+source mapping with `--plan-only`. Tagged BT.2020 PQ and HLG inputs use the
+same tone map on the review copy and the final SDR output. An explicit request
+for the final version means delivering the verified movie. See the
+[editor workflow](skills/tennis-point-edit-review/references/local-editor.md).
 
 ![Scoreboard, serve speed and note templates with fictional data](docs/images/scoreboard.png)
 
@@ -193,7 +226,7 @@ explicit confirmation, including in continuous mode. The [cleanup workflow](skil
 preserves original media, the final video, statistics, the reopenable project and
 its dependencies, and all skill content; it verifies integrity and reports net freed space.
 
-The current skill is **2026.12.22-v28.4**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
+The current skill is **2026.12.24-v29.0**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
 
 The previous release combined the local endpoint/vision/review improvements with the cloud v27.0 serve-speed pipeline. The [integration record](docs/v27-integration.md) describes the retained behavior and validation boundaries.
 

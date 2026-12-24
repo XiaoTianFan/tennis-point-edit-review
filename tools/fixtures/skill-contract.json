@@ -1018,6 +1018,26 @@
       "id": "coach-read-evidence",
       "path": "references/coach-practice.md",
       "text": "不向答题者发送答案"
+    },
+    {
+      "id": "V29-before.display",
+      "path": "references/local-editor.md",
+      "text": "before.display"
+    },
+    {
+      "id": "V29---play-only",
+      "path": "references/local-editor.md",
+      "text": "--play-only"
+    },
+    {
+      "id": "V29-window.tenmulateReplay.version === 1",
+      "path": "references/match-exchange.md",
+      "text": "window.tenmulateReplay.version === 1"
+    },
+    {
+      "id": "V29---replay-cues",
+      "path": "references/match-exchange.md",
+      "text": "--replay-cues"
     }
   ],
   "files": [
@@ -1515,6 +1535,21 @@
     },
     {
       "path": "scripts/local_web/standalone.css"
+    },
+    {
+      "path": "scripts/delivery.py"
+    },
+    {
+      "path": "scripts/score_cards.py"
+    },
+    {
+      "path": "scripts/play_cut.py"
+    },
+    {
+      "path": "scripts/replay_cues.py"
+    },
+    {
+      "path": "scripts/replay_render.py"
     }
   ]
 }

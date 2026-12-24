@@ -67,10 +67,10 @@ export class ClipSelection {
     this.explicit = true;
   }
 }
-export function exportSummary(p, options = {}) {
+export function exportSummary(p, options = {}, plannedFrames) {
   const ids = new Set(options.clipIds ?? []);
   const clips = p.clips.filter(c => options.scope !== 'selected' || ids.has(c.id));
-  const seconds = clips.reduce((sum, clip) => sum + length(clip), 0) / rate(p);
+  const seconds = (plannedFrames ?? clips.reduce((sum, clip) => sum + length(clip), 0)) / rate(p);
   const fps = String(options.fps ?? p.fps), outputRate = rate({fps});
   const frames = clips.length ? Math.max(1, Math.round(seconds * outputRate)) : 0;
   return {width:options.width ?? p.width, height:options.height ?? p.height, fps, frames, seconds:frames / outputRate, reasons:[...(p.needsRebuild ?? [])]};

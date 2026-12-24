@@ -42,7 +42,7 @@ python "<skill>/scripts/local_editor.py" serve "<work>/edit" --also "<other>/edi
 
 `media` 按显示画幅等比生成最大1080p工作副本（长边≤1920、短边≤1080，竖屏相应转置），较小原片默认不放大；归一旋转/SAR并补齐偶数尺寸，不改原片。工作副本一次由原片生成，不先做低清“原片”再制作第二份代理。
 
-`media`沿用源有理fps、音频采样率和声道生成H.264/AAC CFR代理；空间降采样不自动降低fps。显式`--width`也必须在1080p预算内，`--fps`独立设置；有界片段用`--start/--duration`。原片仍是originalPath和源身份的绑定对象，导航使用工作副本，精确取证回原片小ROI。SDR保留并输出Rec.709；HDR先验收色调映射，不静默转换PQ/HLG。
+`media`沿用源有理fps、音频采样率和声道生成H.264/AAC CFR代理；空间降采样不自动降低fps。显式`--width`也必须在1080p预算内，`--fps`独立设置；有界片段用`--start/--duration`。原片仍是originalPath和源身份的绑定对象，导航使用工作副本，精确取证回原片小ROI。SDR保留并输出Rec.709。PQ/HLG 的转换与验收见下文，须向用户说明。
 
 计划可写`in/out/duration/start/endSeconds`，初始化只换算一次为整数帧、左闭右开；同一边界不能同时给秒与帧。新代理首视频PTS为0，保存源SHA-256及`sourceMapping`；原片绝对PTS时间=`sourceMapping.originSeconds+frame/fps`（含容器起始时间）；VFR代理可能重采样，估速和触拍必须保留原PTS，不把代理帧当原始精度。
 
@@ -91,7 +91,24 @@ python "<skill>/scripts/local_editor.py" update "<work>/edit" "<work>/updated-pr
 
 updated-project从当前副本修改，保留剪口、顺序、路径、answers、版本与R/P，不用初始plan覆盖。按needsRebuild回查证据、重算计分统计及图层，验映射后update，清已处理项并留历史；纯呈现改动同样核验。新增／合并／拆分审核点用新版计划，按[谱系](coverage-and-exceptions.md)迁移确认事实和历史，不静默移植归属。
 
+## 核分后的精剪与计分板
+
+先读 `context` 和保存的账本，以实战顺序推进得分，包括未在集锦中播放的已计分事件。重打与额外练习单列。服务方、抢七起始发球者、长盘占先及现场例外按规则核对。数字原始计数 `before.points` 只供核算，普通局图层取 `before.display` 的 0、15、30、40、AD；抢七或抢十才使用数值。对手一栏也须使用同一模式。局分始终是局数。
+
+`scorecards` 接受 `score_audit.py` 的 `config`、`points`，另带与工程一致的 `ledgerRevision`。选手 ID 不是 A/B 时传 `sides`（A、B 对应工程两方 ID）。保留原有位置、时间、配色和字体。仅按用户要求用 `style` 更改 `font`、`header`、`panel`、`ink`、`accent`、`transparentBackground`、姓名或局分栏标题。新建主剪图层时以已有样式为准。人工已审答案冲突或未解时先复核。执行后读回新版本和 `needsRebuild`，核验新板，不能代替统计重算或用户批准。
+
+```sh
+python scripts/local_editor.py scorecards WORK/edit WORK/score-input.json --expected-revision 12
+python scripts/local_editor.py render WORK/edit WORK/out --play-only --lead-ms 850 --expected-revision 13 --plan-only
+```
+
+上例版号用保存的实际值。`--play-only` 或导出框“精简准备与重发”读取匹配当前工程的 `coach.json`。按真实试发顺序识别 let、失误及有效发球，去掉已被后续发球替代的尝试，保留二发失误、所有实战回球、定格页及计分。回看接缝，尤其是跳剪前后发次标签、出球、落点、反应与图层时钟。`keptUnchanged` 逐项核对，证据不完整就保留原剪口。仅提供通过[端点核验](endpoint-checks.md)的 `--endpoints WORK/endpoints.json` 才精简尾部，`--tail-ms 600` 不能覆盖更晚的必要反应。未请求精简、已剪来片或需要保留原节奏时用当前剪辑。
+
+核对 `ranges`、`omittedAttempts` 及片长，用同一组参数去掉 `--plan-only`，加 `--plan-key` 和预览所得 `playCut.key`，用户要求成片时加 `--user-requested`。不写回 master，也不修改教练记录、答案、计分或确认。若只需某几分，额外使用选段参数。计分板重新渲染可以使图层审核状态失效，保留原答案和事实，不能自行勾选确认。
+
 ## 导出与边界
+
+“生成最终版”“给我 MP4”即用户要求导出。按当前版本执行，处理可修复的依赖与编码问题，等文件写完，检查 `verifiedDecode`、帧数、时长、声道、色彩、摘要和文件可访问性，再给出真实文件。用户只要求核分、查看网页或调整样式时无需先渲染。实质性内容缺漏要说明，不能把进度页当成结果。
 
 用户导出不受分归属或统计确认阻拦：点击“导出视频”即可设置输出；底部确认只记录工作流状态。待同步数据在导出框提示，但不阻止输出。版本冲突、未保存编辑、非法输出参数、重复文件名和并发编码仍按实际问题处理。
 
@@ -125,7 +142,9 @@ UI/CLI同路输出H.264/AAC MP4：精准取帧、同源图形、统计淡变、�
 
 剪辑结束、用户最终成片导出成功后的任务工作区清理按[收尾清理](cleanup.md)：先列范围并询问，得到明确确认再执行；当前project、源映射、统计、答案、代理及Undo/Redo仍引用的图层等依赖完整保留，清理后核验可重开性和skill完整性。
 
-当前为单视频顺序主轨、原速片段／静帧与七种正式覆盖层，无多机位、任意转场、混音、变速曲线或HDR；需要时显式扩展或用已认可编辑器。移动workspace后更新并核实素材路径；服务器仅服务注册资产，不开放任意文件浏览。
+`media` 自动识别明确标记的 PQ 或 HLG、BT.2020 非恒定亮度矩阵、BT.2020 原色与有效范围，用 FFmpeg zscale 和 Mobius 在工作副本及原片渲染使用一致的线性光转换，输出 8 位 SDR Rec.709。告知用户交付色域，保留原始 HDR。`colorTransform` 记录假定峰值 1000 nit、参考白 100 nit 与转换版本。抽查高光、肤色、球和场线，元数据检验不能替代视觉核验。缺失或冲突标记、不兼容 Dolby Vision 基础层不得臆猜或仅重贴标签。旧代理需重新绑定并核验剪口。要求 HDR 母版时使用支持的编辑器。
+
+当前为单视频顺序主轨、原速片段／静帧与七种正式覆盖层，无多机位、任意转场、混音或变速曲线。移动工作区后核实素材路径，服务器仅服务注册资产。
 
 ## Output language
 

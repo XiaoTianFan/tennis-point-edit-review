@@ -30,6 +30,16 @@ function prepare(entry,manifest,canvas,layout,language="zh-CN") {
     if(typeof value!==type || (type==='number'&&!Number.isFinite(value)))throw new Error('Invalid property: '+key);
     props[key]=value;
   }
+  if(entry.component==='scoreboard' && entry.view!=='review') {
+    const pair=[props.pointsA,props.pointsB];
+    const mode=entry.scoreMode??'game';
+    const valid=mode==='tiebreak'?/^(0|[1-9][0-9]*)$/:/^(0|15|30|40|AD)$/;
+    const unknown=['','—','-','?','待核','Pending','TBC','Unknown'];
+    if(!['game','tiebreak'].includes(mode) || pair.some(v=>!valid.test(v)&&!unknown.includes(v)) ||
+       (pair.includes('AD')&&!pair.includes('40'))) {
+      throw new Error('Invalid scoreboard. Use before.display or specify scoreMode tiebreak');
+    }
+  }
   let h=entry.naturalHeight??def.naturalSize.height;
   let placement={...def.placement1080p,...entry.placement};
   if(entry.component==='statsPanel') {
@@ -69,7 +79,8 @@ async function render(request,outDir) {
   });
   if(fs.existsSync(outDir))throw new Error('Use a new output directory to preserve render evidence');
   fs.mkdirSync(outDir,{recursive:true});
-  const browser=await chromium.launch({headless:true,...(request.browserChannel?{channel:request.browserChannel}:{})});
+  const browser=await chromium.launch({headless:true,...(request.browserChannel?{channel:request.browserChannel}:
+    process.env.TENNIS_CHROMIUM?{executablePath:process.env.TENNIS_CHROMIUM}:{})});
   const results=[];
   try {
     const page=await browser.newPage({viewport:canvas,deviceScaleFactor:1});

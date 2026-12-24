@@ -37,6 +37,8 @@
   <div class="section-bar"><h2 id="export-title" data-i18n="exportSettings">Export video</h2><button id="close-export" data-i18n="close">Close</button></div>
   <form id="export-form" class="export-form">
     <label class="export-destination"><span data-i18n="exportRange"></span><select id="export-scope" data-i18n-aria-label="exportRange"><option value="full" data-i18n="exportFull"></option><option value="selected" data-i18n="exportSelected"></option></select></label>
+    <label><span data-i18n="cutMode"></span><select id="export-cut"><option value="edit" data-i18n="currentEdit"></option><option value="play" data-i18n="cleanPlay"></option></select></label>
+    <label><span data-i18n="serveLead"></span><select id="export-lead" disabled><option value="350">0.35 s</option><option value="850" selected>0.85 s</option><option value="1500">1.50 s</option><option value="2500">2.50 s</option></select></label>
     <label><span data-i18n="resolution"></span><select id="export-size" aria-label="Resolution preset" data-i18n-aria-label="resolution"><option value="project" data-i18n="matchTimeline"></option><option value="1280x720">720p</option><option value="1920x1080">1080p</option><option value="2560x1440">1440p</option><option value="3840x2160">4K UHD</option><option value="custom" data-i18n="custom"></option></select></label>
     <div class="dimensions"><label><span data-i18n="width"></span><input id="export-width" type="number" min="2" max="8192" step="2" required></label><span>×</span><label><span data-i18n="height"></span><input id="export-height" type="number" min="2" max="8192" step="2" required></label></div>
     <label><span data-i18n="frameRate"></span><select id="export-fps" required data-i18n-aria-label="frameRate"><option value="project" data-i18n="matchTimeline"></option><option value="24000/1001">23.976 fps</option><option value="24">24 fps</option><option value="25">25 fps</option><option value="30000/1001">29.97 fps</option><option value="30">30 fps</option><option value="50">50 fps</option><option value="60000/1001">59.94 fps</option><option value="60">60 fps</option><option value="120">120 fps</option><option value="240">240 fps</option></select></label>
@@ -46,8 +48,9 @@
   </form>
   <dl class="export-settings">
     <div><dt data-i18n="duration"></dt><dd id="export-duration"></dd></div>
-    <div><dt data-i18n="videoFormat"></dt><dd>MP4 · H.264 · SDR Rec.709</dd></div>
+    <div><dt data-i18n="videoFormat"></dt><dd id="export-format">MP4 · H.264 · SDR Rec.709</dd></div>
     <div><dt data-i18n="audioFormat"></dt><dd id="export-audio"></dd></div>
+    <div><dt data-i18n="cutMode"></dt><dd id="export-changes"></dd></div>
   </dl>
   <p id="export-warning" class="export-warning" data-i18n="exportWarning" hidden></p>
   <div id="export-progress-row" class="export-progress" hidden><progress id="export-progress" max="100" value="0" data-i18n-aria-label="exportProgress"></progress><span id="export-percent">0%</span></div>

@@ -334,15 +334,17 @@ function selectionChanged() {
   if ($('export-dialog').open) checkExportScope();
 }
 function exportOptions() {
-  return {scope:$('export-scope').value, clipIds:project.clips.filter(c => clipSelection.ids.has(c.id)).map(c => c.id), width:Number($('export-width').value), height:Number($('export-height').value), fps:$('export-fps').value === 'project' ? String(project.fps) : $('export-fps').value, bitrate:$('export-bitrate').value, filename:$('export-filename').value.trim()};
+  return {scope:$('export-scope').value, clipIds:project.clips.filter(c => clipSelection.ids.has(c.id)).map(c => c.id),
+    cut:$('export-cut').value, leadMs:Number($('export-lead').value), planKey:exportDefaults?.playCut?.key,
+    width:Number($('export-width').value), height:Number($('export-height').value), fps:$('export-fps').value === 'project' ? String(project.fps) : $('export-fps').value, bitrate:$('export-bitrate').value, filename:$('export-filename').value.trim()};
 }
 async function checkExportScope() {
-  const {scope, clipIds} = exportOptions(), key = JSON.stringify([project.revision, scope, scope === 'selected' ? clipIds : []]);
+  const {scope, clipIds, cut, leadMs} = exportOptions(), key = JSON.stringify([project.revision, scope, scope === 'selected' ? clipIds : [], cut, leadMs]);
   if (key === settingsKey) return;
   const request = ++settingsRequest;
   settingsKey = key; settingsBusy = true; exportError = null; refreshExport();
   if (scope === 'selected' && !clipIds.length) { settingsBusy = false; refreshExport(); return; }
-  const query = new URLSearchParams({scope});
+  const query = new URLSearchParams({scope,cut,leadMs});
   if (scope === 'selected') for (const id of clipIds) query.append('clipId', id);
   try {
     const result = await api('/api/export-settings?' + query);
@@ -361,12 +363,19 @@ function refreshExport() {
   $('export-video').disabled = false;
   $('export-video').title = t('export');
   $('export-scope').options[1].textContent = t('exportSelected', {count:clipSelection.ids.size});
-  const options = exportOptions(), outputRate = rate(options), summary = exportSummary(project, options);
+  const options = exportOptions(), outputRate = rate(options);
+  const compact = options.cut === 'play', plan = compact && settingsKey && !settingsBusy && exportDefaults?.playCut;
+  $('export-lead').disabled = !compact;
+  $('export-changes').textContent = plan ? t('cutChanges', {seconds:(plan.removedFrames/rate(project)).toFixed(2), removed:plan.omittedAttempts.length, kept:plan.keptUnchanged.length}) : compact ? '—' : t('currentEdit');
+  $('export-changes').title = plan ? plan.keptUnchanged.join(', ') : '';
+  const hdr=project.assets.some(a=>a.colorTransform && project.clips.some(c=>c.assetId===a.id && (options.scope==='full'||clipSelection.ids.has(c.id))));
+  $('export-format').textContent = 'MP4 · H.264 · ' + (hdr?'HDR → ':'') + 'SDR Rec.709';
+  const summary = exportSummary(project, options, plan?.frames);
   const empty = options.scope === 'selected' && !clipSelection.ids.size;
-  const valid = !empty && $('export-form').checkValidity() && outputRate >= 1 && outputRate <= 240;
+  const valid = !empty && (!compact || !!plan) && $('export-form').checkValidity() && outputRate >= 1 && outputRate <= 240;
   $('export-duration').textContent = valid ? t('durationFrames', {seconds: summary.seconds.toFixed(2), frames: summary.frames}) : '—';
   const audio = exportDefaults?.audio ?? project.audio;
-  $('export-audio').textContent = audio ? t('audioSettings', {rate:audio.sampleRate/1000, channels:audio.channels}) : t('silentAudio');
+  $('export-audio').textContent = audio ? t(audio.channels===1?'audioMono':'audioSettings', {rate:audio.sampleRate/1000, channels:audio.channels}) : t('silentAudio');
   $('export-warning').hidden = !project.needsRebuild?.length;
   const running = exportJob.state === 'running';
   const percent = Math.max(0, Math.min(100, Number(exportJob.progressPercent) || 0));
@@ -382,7 +391,7 @@ function refreshExport() {
 }
 $('export-form').onsubmit = e => { e.preventDefault(); if (!$('start-export').disabled) $('start-export').click(); };
 $('export-form').oninput = e => { if (['export-width','export-height'].includes(e.target.id)) $('export-size').value = 'custom'; exportError = null; refreshExport(); };
-$('export-scope').onchange = () => checkExportScope();
+for (const key of ['scope', 'cut', 'lead']) $('export-' + key).onchange = () => checkExportScope();
 $('export-size').onchange = () => {
   const value = $('export-size').value;
   if (value !== 'custom') {
@@ -399,6 +408,7 @@ $('browse-export').onclick = async () => {
 };
 $('export-video').onclick = async () => {
   player.pause();
+  settingsKey = null;
   exportBusy = true; exportError = null;
   refreshExport(); $('export-dialog').showModal();
   try {

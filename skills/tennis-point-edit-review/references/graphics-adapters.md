@@ -15,6 +15,8 @@ Pr默认推荐混合：原生可编辑的简洁图形 + 正式JSX渲染的统计
 
 ## canonical JSX → PNG
 
+计分板取本分开始前的 `before.display` 数值。普通局仅 0、15、30、40、AD。抢七和抢十用原始数值，在请求项上标 `scoreMode: "tiebreak"`，不用数字自动判断。`template_pack.py` 对应参数为 `--score-mode tiebreak`。已选配色和字体通过 `props` 继承。按[账本重建](local-editor.md#核分后的精剪与计分板)核对两方、局分和发球者。
+
 `scripts/render_overlays.cjs request.json new-output-directory`读取包中源代码和哈希，使用本地React/esbuild/Chromium渲染整画幅RGBA PNG；不连接Pr，不上传媒体。依赖为`react`、`react-dom`、`esbuild`、`playwright`及其本地浏览器；在任务工作区安装并记录版本，通过Node模块搜索路径提供，不能要求用户一定安装Codex插件。
 
 输入为`{canvas:{width:1920,height:1080},entries:[{id:"score-before",component:"scoreboard",props:{...}}]}`。属性仅允许清单声明的字段；`placement`为1080p参考坐标，`naturalHeight`可增高长文，`frame`为模板自身帧。其他16:9尺寸等比映射；非16:9应另做明确布局适配。Windows可在已安装的情况下指定`browserChannel:"msedge"`或`"chrome"`。输出目录必须新建，避免覆盖旧版本证据。

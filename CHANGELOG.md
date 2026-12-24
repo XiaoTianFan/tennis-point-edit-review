@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.24-v29.0
+
+- Generate pre-point scorecards from the adopted ledger. Keep the chosen design and verify the score graphic before rendering.
+- Trim preparation, lets and superseded serves in a separate output plan. Preserve the last fault, verified reactions, original clocks and review history.
+- Convert supported PQ and HLG sources consistently to SDR, verify the full movie and report its digest.
+- Add optional local replay cues, denser flight samples, checked rebounds and a browser client for verified first-person or comparison delivery.
+
 ## 2026.12.22-v28.4
 
 - Open reviewed singles points locally in Tenmulate, then append new reviewed batches with predecessor and prefix checks.

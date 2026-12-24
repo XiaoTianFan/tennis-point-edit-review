@@ -2,6 +2,10 @@
 
 用户想用 [Tenmulate Match Replay](https://tenmulate.xiaotianfanx.com/match-replay) 切换第一视角、尝试另一条线路或给一场比赛附上分析时使用。支持一份原片、单打、每分一个已知机位或未知端。换边不换人。开头可说“我会按原片顺序保留已核的击球，缺拍留空。你可以直接打开分析文件，从双方视角回看。” 继续剪辑用[工程迁移](coach-record.md#换电脑继续编辑)，逐分判定继续用[原有复核](match-edit.md)。
 
+## 先确认交付物
+
+用户要成片时，默认由助手执行全流程。已知选手与画面形式直接沿用。只问真正缺少的选择，例如“从哪一方看？只要第一视角，还是上下对照原片？”用户要击球合集可按接发、正手或对手选拍；要看整场则覆盖所有可重建的分并交代被跳过的分。不能用样片、分析文件、网页链接或让用户自己点导出来替代约定视频。只要互动复盘时，导入后停在用户的比赛，交代所选球员、版次和分数范围。
+
 ## 准备
 
 先保存本地工程和[逐拍记录](coach-record.md)。核对原片绑定、球员、机位和所有受影响的更正。只使用能识别实战顺序的录像。不要把剪后集锦、回放或慢动作当作原片。若只有片段，说明实际覆盖范围。双打、多源、同分切镜不能直接合并进本版格式。
@@ -42,9 +46,32 @@ python scripts/coach.py WORK/edit match-export WORK/series --selection WORK/sele
 
 用新目录开始，沿用同一目录更正。默认 `matchRef` 为空。只有比赛服务已提供对应的不含个人信息的编号，才在第一版传 `--match-ref`。不要填人名、文件名或链接。命令汇报文件路径、摘要、版次、实际拍数与各类缺口。核查 `outsideSelection`、`candidates`、`unrepresentable` 及 `unavailableTracks` 对应的缺失情况。需要时回到原记录补核。
 
-在 [Tenmulate](https://tenmulate.xiaotianfanx.com/match-replay) 选择「打开 JSON」或将 `analysis.json` 拖到复盘页。在设备上直接查看，无需 YM、视频、另附摘要或预渲染。经比赛记录下载的文件仍可用独立摘要核对。
+在 [Tenmulate](https://tenmulate.xiaotianfanx.com/match-replay) 选择「上传 JSON」或将 `analysis.json` 拖到复盘页。在设备上直接查看，无需 YM、视频、另附摘要或预渲染。经比赛记录下载的文件仍可用独立摘要核对。
 
 如有晃动且已完成[双重核对](coach-measurements.md)，可在导出命令加 `--stabilize-view VIEW`，多个机位分别指定。只对该固定机位的已核观测帧和机位首帧重读原图。先核对手工确认的首帧标记，再按真实显示时间校正工作副本内的像素，重新拟合后报告 `stabilizedPictures`。不修改原标注、原始时钟或比分。未确认、切镜或配准不稳时停止本次校正，复核后重试，或按原手动流程分开导出。不要对已稳定到参考图的坐标重复校正。
+
+## 生成第一视角视频
+
+使用支持 `window.tenmulateReplay.version === 1` 的网页。普通入口初始为空，可选上传 JSON 或打开样例。代理从空页加载本人指定的文件，绝不打开样例代交。手工导入仍可直接选 `analysis.json`。无需将原片、私有目录或附件上传到外部存储。
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python scripts/replay_render.py WORK/pov.mp4 --project WORK/edit --selection WORK/selection.json --series WORK/replay-series --cues WORK/replay.json --kit "$kit" --viewer A --layout pov
+```
+
+先按前文起草并复核选段。命令自动生成或复用独立系列，打开隔离浏览器，加载文件并校验两份摘要，核对预期分数、视点、范围及画面尺寸，离线逐帧渲染。输出要求新文件。浏览器只支持 WebM 时在本地转成 MP4。校验完整解码、帧数、时钟及音轨，交付视频，随附 `.replay.json` 的范围和省略情况。未支持该接口的旧网页应提示缺少能力，用本地新版站点重试。不可将预览或失败回退称为完成。
+
+- 指定 `--site http://127.0.0.1:4173/match-replay` 可连接本地 Tenmulate。已有受用户授权的本地调试浏览器时，可加 `--attach http://127.0.0.1:9222`，要求恰有一个同地址空白复盘页。不要探测或接管未知会话。默认新建隔离浏览器。可传 `--chromium` 选择已安装的可执行文件。
+- 上下对照改用 `--layout comparison --recording WORK/original.mp4`。只用生成分析的原始字节，大小、摘要、时长不符就停止。剪后 MP4、工作副本和转码后的 SDR 都不能冒充原件。原声须用户选择，`--audio` 仅支持 1 倍速且容器、音轨受支持时使用。单独第一视角无需视频。
+- 已有导出可用 `--analysis WORK/replay-series/r0000000001/analysis.json` 替换 `--project`、`--selection`、`--series`，用 `--sha256` 或同名 `.sha256` 核对。`--cues` 可选，另有摘要可加 `--cues-sha256`。如需更正，使用当前版的 `--previous` 和新提示文件路径。
+- `--first 1 --last 4` 以 1 为首分，含两端，不给范围则全选。`--cut full` 保留已选原片区间，默认 `compact` 精简等待和已被替代的发球，`--cut highlights --actor viewer --stroke return` 选择接发特写。`--min-shots` 限制最短回合。前后留白 `--lead-ms`、`--tail-ms`，`--speed` 0.25 至 2 倍。`--eye-height`、`--setback` 单位米，`--fov` 水平角度，0 自适应，`--tracking` 0 至 1。只把机位高度当作视角参数，不用它推定真实身高。短回合优先按触球、弹地和实际终点检查，缺乏轨迹时报告缺口。
+
+## 可选本地运动信息
+
+对新系列使用 `match-export ... --replay-cues WORK/replay.json`，可单独生成上述输入。普通分析仍按原版格式校验，拟合样本间距约 50 ms，受解算分辨率限制。只拼接独立复核且与下一触球位置相符的上升段，采样止于对手触球之前。不跨剪口、缺口或未核实的接续；未通过拟合的球保留时序和已知落点，不能用演示轨迹或最后赢家补全。
+
+本地 `tenmulate-replay-cues/v1` 上限 8 MiB，绑定分析原字节摘要、分析 ID 及版次。按分保存保留区间，按拍保存接续、回合阶段、旋转依据、原片时钟、二跳时间、回应启动、经校验的脚步支撑点和已采纳的发球初速。左右手取已知档案，未知保持未知。无姓名、私有编号、路径、证据原文。检查 `fittedRebounds`、`rejectedJoins`、`timingOnly`、`missingStances` 等实际报告，零值可能省略。数据须与本版逐分逐拍对应，仅供用户本地选择。与 `private.json` 分开，两者都不进入比赛附件或跟随目录。普通版与精细版取样可能不同，勿中途切换累计发布策略。
 
 ## 边核边看
 
@@ -79,4 +106,4 @@ python scripts/coach.py WORK/edit match-export WORK/series --selection WORK/sele
 
 只导出 `reviewed` 且有明确置信度的击球。发球须知尝试次数，擦网重发不换次，一发失误后才是二发。严格核实发球到终结拍的连续关系。逐分胜者只取已解决的本地复核，未知留空，不由最后一拍、转播、统计或模拟结果补出。剪辑、复核和训练库保持原状。
 
-球场单位为米，原点在网中央地面，从原片近端看向远端时右为正 x、前为正 y、高为正 z。只带通过校验的地面投影和已核的首次落地。像素、区间或单独高度不能生成球路。重新拟合通过的三维样本标 `estimated`，止于首次落地。不可靠位置留空。向用户说明可复盘的分拍、缺口、换边与估计范围。区分原始证据、插值和试打。
+球场单位为米，原点在网中央地面，从原片近端看向远端时右为正 x、前为正 y、高为正 z。只带通过校验的地面投影和已核的首次落地。像素、区间或单独高度不能生成球路。重新拟合通过的三维样本标 `estimated`，普通导出止于首次落地，精细导出可保留独立支持的反弹。不可靠位置留空。向用户说明可复盘的分拍、缺口、换边与估计范围。区分原始证据、插值和试打。

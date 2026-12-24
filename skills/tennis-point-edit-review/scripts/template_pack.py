@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parent.parent
 def read(path):return json.loads(Path(path).read_text(encoding='utf-8-sig'))
 def text_units(text):return sum(1 if unicodedata.east_asian_width(c) in 'WF' else .56 for c in str(text))
 
-def bundle(component, overrides=None, language="zh-CN"):
+def bundle(component, overrides=None, language="zh-CN", *, score_mode="game"):
     language=resolve_language(language)
     manifest=read(ROOT/'examples/ui-manifest.json')
     c=copy.deepcopy(manifest['components'][component]);code=(ROOT/c['codeFile']).read_text(encoding='utf8')
@@ -16,6 +16,9 @@ def bundle(component, overrides=None, language="zh-CN"):
     props=default_props(c,language);overrides=overrides or {}
     if set(overrides)-set(props):raise ValueError('Unknown editable property')
     props.update(overrides)
+    if component == 'scoreboard':
+        from score_cards import score_values
+        score_values(props, score_mode, allow_unknown=True)
     for p in c['properties']:
         p['defaultValue']=props[p['key']]
         p['label']=text(p['label'],language)
@@ -87,6 +90,7 @@ def build_stats_pages(metrics, speed_summary, diagnostics=None, language="zh-CN"
     return pages
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('component');p.add_argument('--props');p.add_argument('--language',default='zh-CN');p.add_argument('--output',required=True);a=p.parse_args()
-    out=bundle(a.component,read(a.props) if a.props else {},a.language)
+    p=argparse.ArgumentParser();p.add_argument('component');p.add_argument('--props');p.add_argument('--language',default='zh-CN');p.add_argument('--output',required=True)
+    p.add_argument('--score-mode',choices=('game','tiebreak'),default='game');a=p.parse_args()
+    out=bundle(a.component,read(a.props) if a.props else {},a.language,score_mode=a.score_mode)
     Path(a.output).write_text(json.dumps(out,ensure_ascii=False,indent=2),encoding='utf8')

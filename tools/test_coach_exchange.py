@@ -84,6 +84,49 @@ class ReviewEvidence(unittest.TestCase):
         for k in ('feetM', 'opponentM', 'bounce', 'track'):
             self.assertIsNone(last['shots'][0][k])
 
+    def test_renderer_cues_keep_supported_rebound_separate_from_the_following_hit(self):
+        from replay_cues import encode as encode_cues
+        p,r = synthetic(count=4)
+        player = r['profiles']['B']
+        player['name'] = 'Private display name'
+        first = r['shots'][0]
+        first.update(footwork=[dict(kind='split', player='B', t=.55, xy=first['opponent'],
+                                   pixelError=1, timingError=.02)], movementEvidence='Private support note',
+                     responseMove=dict(player='B', state='waiting', action='starts', toward='left',
+                                       t=.62, timingError=.016, evidence='Private movement note'))
+        cues = {}
+        ids = Identities(p,r,'test')
+        data, report = compile_match(p,r,source_selection(p,r),self.clock,ids,None,cues=cues)
+        points = data['points']
+        a,b = points[0]['shots'][:2]
+        samples = a['track']['samples']
+        self.assertGreater(len(samples), 10)
+        self.assertLess(samples[-1][0], b['tMs'])
+        self.assertGreater(samples[-1][0], a['bounce']['tMs'])
+        self.assertEqual(sum(k[0] == a['bounce']['tMs'] for k in samples),1)
+        self.assertGreater(report['fittedRebounds'],0)
+        self.assertEqual(cues['hands'],dict(A='right', B='left'))
+        first, second = cues['points'][0]['shots'][:2]
+        self.assertEqual(first['response']['tMs'],620)
+        self.assertEqual(first['support'][0]['kind'],'split')
+        self.assertTrue(second['linked'])
+        packed = encode_cues(cues,data,sha(encode(data)))
+        self.assertNotIn(b'Private',packed)
+        self.assertNotIn(b'player-river',packed)
+        self.assertNotIn('hands',data)
+        self.assertEqual(parse(packed)['sha256'],sha(encode(data)))
+
+    def test_no_bridge_between_different_fits(self):
+        from collections import Counter
+        from replay_cues import extra_flight
+        shot = dict(result='in',track={'samples':[[400,0,0,.034]]})
+        following = dict(track={'samples':[[1000,1,5,1.5]]})
+        row = dict(rise=dict(stage='apex',path=[[.4,0,0,.034],[.6,.5,2,2],[1,1,6,1]]))
+        report = Counter()
+        extra_flight(shot,following,row,dict(clock='source',clockEvidence='observed'),self.clock,report)
+        self.assertEqual(len(shot['track']['samples']),1)
+        self.assertEqual(report['rejectedJoins'],1)
+
     def test_source_ledger_independent_of_duplicate_clips_holds_extras_and_replays(self):
         p, r = self.project, self.record
         p['clips'].reverse()
@@ -611,6 +654,23 @@ class RevisionTests(unittest.TestCase):
 
     def send(self, **options):
         return export(self.store, self.output, self.selection, self.kit, **options)
+
+    def test_replay_cues_are_bound_local_and_not_published_in_follow(self):
+        follow = self.root/'follow'
+        local = self.root/'replay.json'
+        for bad in [self.selection,self.output/'cues.json',self.store.directory/'cues.json',follow/'cues.json']:
+            with self.assertRaises(ValueError):
+                self.send(replay_cues=bad,follow_dir=follow)
+        first = self.send(replay_cues=local,follow_dir=follow)
+        self.assertEqual(len(list(follow.iterdir())),1)
+        self.assertEqual(Path(first['followFile']).read_bytes(),Path(first['file']).read_bytes())
+        self.assertEqual(first['cuesSha256'],sha(local.read_bytes()))
+        self.assertEqual(parse(local.read_bytes())['sha256'],first['sha256'])
+        self.assertTrue(self.send(replay_cues=local,follow_dir=follow)['unchanged'])
+        local.write_bytes(b'{}')
+        with self.assertRaisesRegex(ValueError,'fresh replay cues'):
+            self.send(replay_cues=local)
+        self.assertEqual(local.read_bytes(),b'{}')
 
     def redraft(self, name):
         self.selection = self.root / name

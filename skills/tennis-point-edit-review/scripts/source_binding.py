@@ -2,6 +2,7 @@
 from fractions import Fraction
 from pathlib import Path
 from media_probe import identity, metadata
+from delivery import tone_map
 
 MAPPING = 'original-pts-grid/v1'
 
@@ -13,7 +14,7 @@ def mapping(info, start=0):
                 firstPts=video.get('start_pts'), resampling='fps-round-near')
 
 
-def verify_original(asset):
+def verify_original(asset, *, fingerprint=None):
     path = asset.get('originalPath')
     expected = asset.get('sourceIdentity', {})
     clock = asset.get('sourceMapping', {})
@@ -21,13 +22,13 @@ def verify_original(asset):
         raise ValueError('Original unavailable: ' + str(path or asset.get('id')))
     if not expected.get('sha256') or clock.get('schema') != MAPPING:
         raise ValueError('Unbound original: prepare new media or explicitly bind-sources after checking the legacy mapping')
-    current = identity(path)
+    current = fingerprint or identity(path)
     if any(current[k] != expected.get(k) for k in ('size', 'sha256')):
         raise ValueError('Original identity mismatch: ' + str(path))
     info=metadata(path)
     video=next(s for s in info['streams'] if s['codec_type']=='video')
-    if video.get('color_transfer') in ('smpte2084','arib-std-b67'):
-        raise ValueError('HDR original requires an explicitly verified transform')
+    if tone_map(video) != asset.get('colorTransform'):
+        raise ValueError('Original color transform mismatch. Prepare media again from the original and review cuts.')
     declared=mapping(info,asset.get('sourceStartSeconds',0))
     if any(clock.get(k)!=declared[k] for k in ('timeBase','firstPts','originSeconds','containerStartSeconds','resampling')):
         raise ValueError('Original timing mapping mismatch; reconcile source and cuts')

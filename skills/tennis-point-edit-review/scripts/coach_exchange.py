@@ -117,7 +117,7 @@ def floor_mark(xy):
     return None
 
 
-def flight_samples(clock, derived, bounce, hit):
+def flight_samples(clock, derived, bounce, hit, *, detail=False):
     """Use only solver samples, anchored to the reviewed contact and first bounce."""
     flight = derived['flight']
     path = flight.get('path')
@@ -127,6 +127,12 @@ def flight_samples(clock, derived, bounce, hit):
     # The replay reader will not interpolate across more than 400 ms. Keep
     # additional solver samples on long flights instead of bridging a gap.
     steps = 8 if bounce['tMs'] - hit > 1500 else 4
+    if detail:
+        # Preserve the fitted curvature at roughly 50 ms spacing, bounded
+        # by the solver resolution. Never upsample a sparse observation.
+        steps = min(len(path)-1, max(steps, math.ceil((bounce['tMs'] - hit) / 50)))
+        if steps < 1:
+            return None
     for i in range(steps + 1):
         t, x, y, z = path[round(i * (len(path) - 1) / steps)]
         xy = floor_mark([x, y])
@@ -150,7 +156,7 @@ def result(shot):
     return value
 
 
-def contact(shot, derived, clock, player, ids, point_id, report):
+def contact(shot, derived, clock, player, ids, point_id, report, *, detail=False):
     verified = shot.get('clock') == 'source' and bool(shot.get('clockEvidence'))
     form = {'halfVolley': 'half-volley', 'smash': 'unknown'}.get(shot.get('form'), shot.get('form', 'unknown'))
     if (
@@ -179,7 +185,7 @@ def contact(shot, derived, clock, player, ids, point_id, report):
         t = clock.event(shot['bounce'][0], verified)
         check(t > hit, 'Bounce and contact collide on the millisecond clock')
         bounce = dict(tMs=t, xyM=floor_mark(derived.get('bounce')))
-    track = flight_samples(clock, derived, bounce, hit) if verified else None
+    track = flight_samples(clock, derived, bounce, hit, detail=detail) if verified else None
     if track:
         report['tracks'] += 1
     elif shot.get('fit'):
@@ -224,7 +230,7 @@ def other(player):
     return 'B' if player == 'A' else 'A'
 
 
-def point(row, ranges, evidence, call, ids, clock, derived, report):
+def point(row, ranges, evidence, call, ids, clock, derived, report, *, detail=False):
     pid = row['pointId']
     start = clock.boundary(ranges[0][0]) if ranges else None
     end = clock.boundary(ranges[-1][1]) if ranges else None
@@ -268,7 +274,7 @@ def point(row, ranges, evidence, call, ids, clock, derived, report):
         cameras.add(shot['viewId'])
         ends.add(actor if shot['end'] == 'near' else other(actor))
         check(not terminal_in, 'Resolve contacts after the end of a point')
-        item = contact(shot, derived[shot['id']], clock, actor, ids, point_id, report)
+        item = contact(shot, derived[shot['id']], clock, actor, ids, point_id, report, detail=detail)
         terminal_in = item['result'] == 'in' and (
             shot['result'] == 'winner'
             or ('secondBounce' in shot and call.get('deadBallType') == 'two_bounces' and winner == actor)
@@ -305,7 +311,7 @@ def point(row, ranges, evidence, call, ids, clock, derived, report):
     )
 
 
-def compile_match(project, record, plan, clock, ids, match_ref, *, stabilize_views=None):
+def compile_match(project, record, plan, clock, ids, match_ref, *, stabilize_views=None, cues=None):
     check(
         match_ref is None or isinstance(match_ref, str) and ID.fullmatch(match_ref),
         'Use only the opaque match reference provided by the match service',
@@ -332,12 +338,16 @@ def compile_match(project, record, plan, clock, ids, match_ref, *, stabilize_vie
     cursor = 0
     for row, ranges in selected:
         pid = row['pointId']
-        item = point(row, ranges, by_point[pid], calls.get(pid, {}), ids, clock, derived, report)
+        item = point(row, ranges, by_point[pid], calls.get(pid, {}), ids, clock, derived, report,
+                     detail=cues is not None)
         if item['startMs'] is not None:
             check(item['startMs'] >= cursor, 'Review overlapping points on the original clock')
             cursor = item['endMs']
         points.append(item)
     check(report['contacts'] or any(p['winnerId'] for p in points), 'Review evidence before exporting')
+    if cues is not None:
+        from replay_cues import enrich
+        enrich(record, selected, points, derived, ids, clock, report, cues)
     surface = record['surface'] if record['surface'] in ('hard', 'grass', 'clay', 'other') else 'unknown'
     return dict(
         schema=SCHEMA,

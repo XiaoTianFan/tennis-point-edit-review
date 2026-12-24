@@ -300,7 +300,7 @@ def _publish(target, body):
 
 
 def export(store, output, selection, kit, previous=None, match_ref=None, *, max_mib=32,
-           through=None, follow_dir=None, stabilize_views=None):
+           through=None, follow_dir=None, stabilize_views=None, replay_cues=None):
     """Append at most one immutable revision. Retries return the identical file."""
     root = safe_path(output)
     check(
@@ -327,7 +327,17 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
     clock, identity = original_clock(project['assets'][0], project['fps'])
     check(not old or old['recording'] == clock.recording, 'Different source. Start a new series')
     ids = Identities(project, record, old['analysisId'] if old else secrets.token_hex(16), prior)
-    data, report = compile_match(project, record, plan, clock, ids, match_ref, stabilize_views=stabilize_views)
+    cues = None
+    if replay_cues is not None:
+        replay_cues = safe_path(replay_cues)
+        for folder in [root, store.directory] + ([safe_path(follow_dir)] if follow_dir is not None else []):
+            check(not replay_cues.is_relative_to(folder) and not folder.is_relative_to(replay_cues),
+                  'Keep optional replay cues outside the project, analysis series and follow folder')
+        check(replay_cues.suffix.lower() == '.json' and replay_cues != safe_path(selection),
+              'Use a separate replay cues JSON path')
+        cues = {}
+    data, report = compile_match(project, record, plan, clock, ids, match_ref,
+                                 stabilize_views=stabilize_views, cues=cues)
     if old:
         data.update(revision=old['revision'], previousSha256=old['previousSha256'])
     body = encode(data, max_mib=max_mib)
@@ -343,6 +353,11 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
         data.update(revision=old['revision'] + 1, previousSha256=head)
         body = encode(data, max_mib=max_mib)
     checksum = sha(body)
+    if cues is not None:
+        from replay_cues import encode as encode_cues
+        cues_bytes = encode_cues(cues, data, checksum)
+        check(not replay_cues.exists() or read_bytes(replay_cues) == cues_bytes,
+              'Choose a fresh replay cues path for the new evidence')
     revision = data['revision']
     target = root / f'r{revision:010d}'
     publication = None
@@ -386,4 +401,7 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
             if publication is not None:
                 _publish(publication, body)
                 result['followFile'] = str(publication)
+            if cues is not None:
+                _publish(replay_cues, cues_bytes)
+                result.update(replayCues=str(replay_cues), cuesSha256=sha(cues_bytes))
     return result
