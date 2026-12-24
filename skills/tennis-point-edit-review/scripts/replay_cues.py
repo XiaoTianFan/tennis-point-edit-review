@@ -192,6 +192,43 @@ def local_opening(point, cuts, reply, by_id, derived, ids, clock, report):
     return dict(shot=shot, cue=dict(cue, linked=False))
 
 
+def height_bands(s, shot, derived, clock, stop):
+    """Pass through checked ranges only. Do not try to reconstruct an absent flight."""
+    if (
+        shot["track"]
+        or s["status"] != "reviewed"
+        or not s.get("fit")
+        or s.get("clock") != "source"
+        or not s.get("clockEvidence")
+        or s.get("gap")
+        or s.get("confidence") not in ("medium", "high")
+        or s.get("netTouch") in ("possibleCord", "cord")
+        or s.get("miss") == "net"
+        or derived["flight"].get("reason") not in ("span", "unstable", "samples")
+    ):
+        return None
+
+    def cm(bounds):
+        return [math.floor(100 * bounds[0]), math.ceil(100 * bounds[1])]
+
+    impact = derived.get("impactInterval")
+    net = derived.get("netInterval")
+    if not impact and not net:
+        return None
+    bands = dict(contactCm=cm(impact) if impact else None, clearanceCm=None, visibleFromMs=None)
+    if net and shot["bounce"] and shot["bounce"]["tMs"] < stop:
+        # net_interval uses up to two supporting observations after the
+        # window. Wait for the last one, not just the nominal crossing.
+        end = s["t"] + net["window"][1]
+        limit = s["bounce"][0] - s["timingError"] - 1e-7
+        support = [t for t, *_ in s["track"] if end <= t < limit][:2]
+        if support:
+            when = clock.event(support[-1], True) + 1
+            if shot["tMs"] < when < shot["bounce"]["tMs"]:
+                bands.update(clearanceCm=cm(net["margin"]), visibleFromMs=when)
+    return bands if bands["contactCm"] or bands["clearanceCm"] else None
+
+
 def image_marks(s, shot, size, clock, stop):
     """Retain discrete image observations only. Never manufacture a court-space track."""
     if (
@@ -268,6 +305,10 @@ def enrich(record, selected, points, derived, ids, clock, report, cues, maps, *,
             if not shot["track"]:
                 reason = row["flight"].get("reason") or "anchor"
                 report["withheld." + (reason if item["sourceClock"] else "clock")] += 1
+                bands = height_bands(s, shot, row, clock, min(stop, window[1]))
+                if bands:
+                    item["heightBands"] = bands
+                    report["heightBandShots"] += 1
                 size = sizes[views[s["viewId"]]["assetId"]]
                 image = image_marks(pixels[s["id"]], shot, size, clock, min(stop, window[1]))
                 if image:
@@ -307,23 +348,28 @@ def enrich(record, selected, points, derived, ids, clock, report, cues, maps, *,
 def encode(cues, data, checksum, report=None):
     cue_data = dict(cues, sha256=checksum, analysisId=data["analysisId"], revision=data["revision"])
     body = (json.dumps(cue_data, allow_nan=False, separators=(",", ":")) + "\n").encode()
-    if len(body) > LIMIT:
-        # Do not let an optional plot displace a cut, clock, or camera cue.
+    # Do not let optional diagrams displace a cut, clock or camera cue.
+    for field, key, omitted in (
+        ("imageMarks", "imageMarkShots", "omittedImageMarkShots"),
+        ("heightBands", "heightBandShots", "omittedHeightBandShots"),
+    ):
+        if len(body) <= LIMIT:
+            break
         points = []
         dropped = 0
-        for point in cues["points"]:
+        for point in cue_data["points"]:
             shots = []
             for cue in point["shots"]:
-                if "imageMarks" in cue:
+                if field in cue:
                     dropped += 1
-                    cue = {k: v for k, v in cue.items() if k != "imageMarks"}
+                    cue = {k: v for k, v in cue.items() if k != field}
                 shots.append(cue)
             points.append(dict(point, shots=shots))
         if dropped:
             cue_data["points"] = points
             body = (json.dumps(cue_data, allow_nan=False, separators=(",", ":")) + "\n").encode()
             if report is not None:
-                report["imageMarkShots"] = 0
-                report["omittedImageMarkShots"] = report.get("omittedImageMarkShots", 0) + dropped
+                report[key] = 0
+                report[omitted] = report.get(omitted, 0) + dropped
     check(len(body) <= LIMIT, "Replay cues exceed 8 MiB. Review a shorter selection or omit optional cues.")
     return body

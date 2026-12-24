@@ -184,6 +184,10 @@ def options(args, count):
         "Use --cut highlights to select a stroke or actor",
     )
     extra = {}
+    check(
+        args.court_fov is None or (args.orbit and 35 <= args.court_fov <= 135),
+        "Use --court-fov 35 to 135 with --orbit for a fixed 3D lens",
+    )
     if args.orbit:
         x, z, azimuth, elevation, radius = args.orbit
         check(
@@ -196,6 +200,8 @@ def options(args, count):
             "Use a valid orbit with a 3D court layout",
         )
         extra["orbit"] = dict(x=x, z=z, azimuth=azimuth, elevation=elevation, radius=radius)
+        if args.court_fov is not None:
+            extra["orbit"]["fov"] = args.court_fov
     return dict(
         **extra,
         viewer=args.viewer,
@@ -976,6 +982,11 @@ def parser():
         nargs=5,
         metavar=("X", "Z", "AZIMUTH", "ELEVATION", "RADIUS"),
         help="3D court only. Target x/z in metres, angles in degrees, radius in metres",
+    )
+    p.add_argument(
+        "--court-fov",
+        type=float,
+        help="Fixed horizontal lens in degrees (35 to 135) for --orbit. Omit for venue defaults.",
     )
     p.add_argument(
         "--recording", type=Path, help="Exact original for comparison, or bound MP4 for --cut editor"

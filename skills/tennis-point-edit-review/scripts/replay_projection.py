@@ -106,8 +106,13 @@ def estimate(s, derived, view, cal, clock):
     controls = landmarks(view["supports"])
     support = controls["rightTop"][0]
     top = np.asarray([xyz for k, xyz in controls.items() if k.endswith("Top")])
-    # Project *at the reviewed clock*. The solver's nuisance time shift
-    # cannot move either endpoint of the drawing.
+    # Choose the constraints before looking at fit errors. Two separate
+    # checks on the contact and short net trace let us use the marked
+    # strike as one observation on a fixed clock. Keep every third flying
+    # observation out of training, and never retry a failed test.
+    height = derived.get("impactInterval")
+    net = derived.get("netInterval")
+    anchored = bool(height and net and not prior)
     values = []
     limit = min(2 * sigma, cal["tolerancePx"])
 
@@ -115,15 +120,25 @@ def estimate(s, derived, view, cal, clock):
         changed = samples.copy()
         changed[:, 0] -= shift
         span = duration - shift
-        start, drag, gravity, _, bend = _solve(cam, changed, dest, span, sign, plane, sigma, dt)
+        if anchored:
+            changed = np.vstack(([0.0, *s["contactPx"]], changed))
+        start, drag, gravity, _, bend = _solve(
+            cam, changed, dest, span, sign, plane, sigma, dt, fixed_clock=anchored
+        )
         if not 0.1 < start[2] < 4.2 or (feet and abs(start[0] - feet[0]) > 2.2):
             raise ValueError("Unreachable contact")
-        _, margin = _crossing(start, dest, span, drag, gravity, support, bend)
+        crossing, margin = _crossing(start, dest, span, drag, gravity, support, bend)
         if not 0.0 < margin < 9:
             raise ValueError("Net conflict")
         values.append([start[0], start[2], margin])
         if holdout is None:
             return
+        if anchored and not (
+            height[0] <= start[2] <= height[1]
+            and net["margin"][0] <= margin <= net["margin"][1]
+            and net["window"][0] <= crossing <= net["window"][1]
+        ):
+            raise ValueError("Contact or net observations disagree")
         actual = _arc(start, dest, span, holdout[:, 0] / span, drag, gravity, bend)
         error = np.linalg.norm(project(cam, actual) - holdout[:, 1:], axis=1)
         rms = float(np.sqrt(np.mean(error**2)))

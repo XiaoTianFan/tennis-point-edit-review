@@ -202,6 +202,25 @@ class Client(unittest.TestCase):
         with patch("replay_render.conformance"), self.assertRaisesRegex(ValueError, "original file"):
             inputs(self.args)
 
+    def test_court_lens_is_independent_of_the_first_person_lens_and_optional(self):
+        self.args.layout = "court-comparison"
+        self.args.court_fov = 98.5
+        with self.assertRaisesRegex(ValueError, "court-fov"):
+            options(self.args, 4)
+        self.args.orbit = [0, -7.6, -2, 24, 15.5]
+        self.args.fov = 72
+        for lens in (35, 98.5, 135):
+            self.args.court_fov = lens
+            spec = options(self.args, 4)
+            self.assertEqual(spec["orbit"]["fov"], lens)
+            self.assertEqual(spec["camera"]["fov"], 72)
+        for lens in (34.99, 135.1, float("nan"), float("inf")):
+            self.args.court_fov = lens
+            with self.assertRaisesRegex(ValueError, "court-fov"):
+                options(self.args, 4)
+        self.args.court_fov = None
+        self.assertNotIn("fov", options(self.args, 4)["orbit"])
+
     def test_only_reviewed_ranges_with_consistent_coverage(self):
         opts = options(self.args, 4)
         data = json.loads(self.body)

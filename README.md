@@ -154,6 +154,11 @@ For reviewed shots that lack a 3D flight, the optional file can also retain
 up to 64 observed ball positions in original image coordinates. The timing
 diagram shows them as dots as the recording plays. A break in tracking
 stays visible. Keep these screen coordinates out of speed and height estimates.
+Where the original calibration supports separate ranges for contact height
+or net clearance, the diagram can show them in cm without drawing a flight.
+Contact uses the centre of the ball. Clearance uses its lower edge. The latter
+appears after the last supporting observation near the net. These ranges
+describe sensitivity to the inputs. They cannot establish a line call.
 
 For long recordings, use a new series and add `--through 1 --follow-dir WORK/points`
 to the first export. Increase the count as more point slots are reviewed.

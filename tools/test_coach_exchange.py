@@ -163,6 +163,74 @@ class ReviewEvidence(unittest.TestCase):
         with patch('replay_cues.LIMIT', len(smaller)-1), self.assertRaisesRegex(ValueError, '8 MiB'):
             encode_cues(cues, data, 'a'*64)
 
+    def test_height_bounds_follow_local_timing_and_survive_without_a_flight(self):
+        from replay_cues import encode as encode_cues, height_bands
+        from coach_record import validate, derive
+        p, r = synthetic(count=4)
+        s = r['shots'][1]
+        s['track'] = s['track'][6:]
+        cues = {}
+        data, report = compile_match(p, r, source_selection(p, r), self.clock, Identities(p, r, 'test'), None, cues=cues)
+        hit = data['points'][0]['shots'][1]
+        item = cues['points'][0]['shots'][1]
+        self.assertNotIn('heightBands', hit)
+        self.assertEqual(report['heightBandShots'], 1)
+        self.assertIsNone(hit['track'])
+        row = derive(r, validate(r, p))[s['id']]
+        bounds = item['heightBands']
+        self.assertEqual(bounds['contactCm'], [76, 131])
+        self.assertEqual(bounds['clearanceCm'], [43, 99])
+        t = s['t'] + row['netInterval']['window'][1]
+        support = [v[0] for v in s['track'] if v[0] >= t][:2]
+        self.assertGreater(bounds['visibleFromMs'], self.clock.event(support[-1], True))
+        self.assertLess(bounds['visibleFromMs'], hit['bounce']['tMs'])
+        def get(d, shot=s, end=2910):
+            return height_bands(shot, hit, d, self.clock, end)
+        contact = dict(contactCm=[76,131], clearanceCm=None, visibleFromMs=None)
+        self.assertEqual(get(row, end=2010), contact)
+        self.assertEqual(get(row, dict(s, track=s['track'][:3])), contact)
+        self.assertEqual(get({k:v for k,v in row.items() if k != 'netInterval'}), contact)
+        self.assertIsNone(get({k:v for k,v in row.items() if k != 'impactInterval'})['contactCm'])
+        for delta in (dict(clock='edit'), dict(clockEvidence=''), dict(netTouch='possibleCord'),
+                      dict(fit=False), dict(gap=True), dict(status='draft'), dict(confidence='low')):
+            self.assertIsNone(get(row, dict(s, **delta)))
+        for reason in ('contact', 'conflict', 'residual', 'interrupted'):
+            self.assertIsNone(get(dict(row, flight=dict(reason=reason))))
+        small = dict(points=[dict(shots=[dict(shotId='s')])])
+        room = len(encode_cues(small, data, 'b'*64))
+        small['points'][0]['shots'][0].update(heightBands=bounds, imageMarks=item['imageMarks'])
+        with patch('replay_cues.LIMIT', room):
+            retry = encode_cues(small, data, 'b'*64, report)
+        self.assertNotIn(b'heightBands', retry)
+        self.assertNotIn(b'imageMarks', retry)
+        self.assertEqual(report['heightBandShots'], 0)
+        self.assertEqual(report['omittedHeightBandShots'], 1)
+        self.assertIn('heightBands', small['points'][0]['shots'][0])
+
+    def test_contact_anchored_projection_checks_independent_net_and_height_evidence(self):
+        from coach_record import validate, derive
+        from replay_projection import local_projection
+        p,r = synthetic(count=4)
+        shot = r['shots'][1]
+        shot['track'] = shot['track'][6:]
+        maps = validate(r,p)
+        d = derive(r,maps)[shot['id']]
+        hit = dict(track=None, feetM=[0,11], opponentM=[0,-11])
+        def preview(row, s=shot):
+            return local_projection(s, row, hit, r['views'][0], maps['source'], self.clock)
+        arc = preview(d)['arc']
+        self.assertEqual(arc['observations'], len(shot['track']))
+        self.assertEqual(arc['samples'][0][0], 1470)
+        self.assertEqual(arc['samples'][-1][0], 2440)
+        self.assertLess(arc['heldPx'], 1)
+        self.assertIsNone(preview(dict(d, impactInterval=[2, 2.5])))
+        self.assertIsNone(preview(dict(d, netInterval=dict(d['netInterval'], margin=[2,3]))))
+        self.assertIsNone(preview(dict(d, netInterval=dict(d['netInterval'], window=[.2,.25]))))
+        noisy = copy.deepcopy(shot)
+        noisy['track'][1][2] += 80
+        self.assertIsNone(preview(d, noisy))
+        self.assertEqual(d['flight']['reason'], 'span')
+
     def test_conditional_drawing_never_becomes_a_measured_track(self):
         p, r = synthetic(count=4)
         shot = r['shots'][1]
