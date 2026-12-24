@@ -81,7 +81,7 @@ def verified_cut(project, coach_revision, plan, clock, movie, receipt=None):
     )
     selected = {cid: i for i, row in enumerate(plan["points"]) for cid in row["clips"]}
     mapped = []
-    last = 0
+    last = last_frame = 0
     for c, r in zip(edited["clips"], ranges, strict=True):
         i = selected.get(c["id"])
         if i is None or c.get("kind") == "hold":
@@ -101,11 +101,24 @@ def verified_cut(project, coach_revision, plan, clock, movie, receipt=None):
             a >= last and length > 0 and 0 <= start < stop <= duration,
             "Use a chronological edit with positive live intervals",
         )
-        last = a + length
-        mapped.append(dict(point=i + 1, fromMs=a, toMs=last, inMs=start, outMs=start + length))
+        # The encoder chooses the last input whose rounded output timestamp
+        # is <= the output tick. Reproduce that boundary on the exact edit
+        # grid. Milliseconds alone can put the prior scoreboard on a new shot.
+        first = nearest((r["exportStartFrame"] / rate + Fraction(a - nominal[0], 1000)) * out)
+        end = nearest((r["exportEndFrame"] / rate - Fraction(nominal[1] - b, 1000)) * out)
+        check(
+            last_frame <= first < end <= report["frames"],
+            "No editor picture in this interval. Review the cut or use a higher output frame rate",
+        )
+        last, last_frame = a + length, end
+        mapped.append(dict(
+            point=i + 1, fromMs=a, toMs=last, inMs=start, outMs=start + length,
+            inFrame=first, outFrame=end,
+        ))
     check(mapped, "The verified edit contains no selected live intervals")
+    grid = dict(fps=[out.numerator, out.denominator], frames=report["frames"])
     return (
-        dict(sha256=stamp["sha256"], size=stamp["size"], durationMs=duration, clips=mapped),
+        dict(sha256=stamp["sha256"], size=stamp["size"], durationMs=duration, clips=mapped, frameClock=grid),
         stamp,
         [(report_path, report_body), (snapshot_path, snapshot_body)],
     )

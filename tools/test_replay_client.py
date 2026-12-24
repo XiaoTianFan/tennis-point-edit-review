@@ -6,6 +6,7 @@ import io
 import json
 import subprocess
 from pathlib import Path
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,12 +15,17 @@ from demo.match_exchange import example
 from coach_exchange_series import sha
 from delivery import SDR, verify_movie
 from replay_render import (
+    ENGINE_SHA256,
     SITE,
+    approved_audio,
+    complete_edit,
     deliver,
+    engine_request,
     inputs,
     options,
     parser,
     portable_movie,
+    read_engine,
     receipt,
     render_with_progress,
     run_page,
@@ -147,6 +153,82 @@ class Client(unittest.TestCase):
         with self.assertRaises(ValueError):
             trusted(SITE, browser=True)
 
+    def test_offline_engine_checks_precede_project_access(self):
+        self.args.engine = self.root / "website.tgz"
+        self.args.engine.write_bytes(b"incorrect")
+        with patch("replay_render.inputs") as match, patch("replay_render.capture") as browser:
+            with self.assertRaisesRegex(ValueError, "archive size"):
+                deliver(self.args)
+            with (
+                patch("replay_render.ENGINE_BYTES", 9),
+                patch("replay_render.tarfile.open") as unpack,
+                self.assertRaisesRegex(ValueError, "engine SHA-256"),
+            ):
+                deliver(self.args)
+            unpack.assert_not_called()
+            self.args.attach = "http://127.0.0.1:9222"
+            with self.assertRaisesRegex(ValueError, "isolated browser"):
+                deliver(self.args)
+            self.args.attach = None
+            self.args.open = True
+            with self.assertRaisesRegex(ValueError, "isolated browser"):
+                deliver(self.args)
+        match.assert_not_called()
+        browser.assert_not_called()
+        self.assertFalse(self.output.exists())
+        with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            parser().parse_args(["--site", SITE, "--engine", "web.tgz"])
+        self.assertIn("not allowed with argument", err.getvalue())
+
+    def test_offline_assets_are_read_in_memory_and_deny_foreign_requests(self):
+        from unittest.mock import Mock
+
+        archive = self.root / "app.tgz"
+        with tarfile.open(archive, "w:gz") as bundle:
+            for name in ("./index.html", "./assets/view.js"):
+                entry = tarfile.TarInfo(name)
+                entry.size = 4
+                bundle.addfile(entry, io.BytesIO(b"test"))
+        with (
+            patch("replay_render.ENGINE_BYTES", archive.stat().st_size),
+            patch("replay_render.ENGINE_SHA256", sha(archive.read_bytes())),
+        ):
+            assets = read_engine(archive)
+        self.assertFalse((self.root / "index.html").exists())
+        origin = "http://127.0.0.1:4173/"
+        for path, mime in (("match-replay", "text/html"), ("assets/view.js?v=1", "text/javascript")):
+            route = Mock()
+            route.request.method, route.request.url = "GET", origin + path
+            engine_request(route, origin, assets)
+            route.fulfill.assert_called_once_with(body=b"test", content_type=mime)
+            route.continue_.assert_not_called()
+        for method, url in (
+            ("POST", origin + "match-replay"),
+            ("GET", origin + "private.mp4"),
+            ("GET", "http://127.0.0.1:41730/match-replay"),
+            ("GET", "https://example.org/assets/view.js"),
+        ):
+            route = Mock()
+            route.request.method, route.request.url = method, url
+            engine_request(route, origin, assets)
+            route.abort.assert_called_once()
+            route.fulfill.assert_not_called()
+            route.continue_.assert_not_called()
+
+    def test_offline_plan_identifies_the_checked_build(self):
+        self.args.plan_only = True
+        self.args.output = None
+        self.args.engine = self.root / "pinned.tgz"
+        with (
+            patch("replay_render.read_engine", return_value={"index.html": b"checked"}),
+            patch("replay_render.conformance"),
+            patch("replay_render.capture", return_value=(None, {"frames": 2})),
+        ):
+            result = deliver(self.args)
+        self.assertEqual(result["engineSha256"], ENGINE_SHA256)
+        self.assertFalse(result["rendered"])
+        self.assertFalse(self.output.exists())
+
     def test_unverified_files_cannot_reach_the_browser(self):
         self.args.sha256 = "1" * 64
         with (
@@ -273,6 +355,48 @@ class Client(unittest.TestCase):
             verify_plan(bound, data, opts, cues)
         with self.assertRaisesRegex(ValueError, "Wrong editor"):
             verify_plan(plan, data, dict(opts, cut="editor"), cues)
+        editor.update(frameClock=dict(fps=[30, 1], frames=156))
+        editor["clips"][0].update(inFrame=3, outFrame=147)
+        current = dict(bound, clips=[dict(clip, editStartMs=100, editFrames=[3, 147])])
+        verify_plan(current, data, dict(opts, cut="editor"), cues)
+        for pair in (None, [3, 146], [3.0, 147], [3, 147, 150]):
+            bad = dict(bound, clips=[dict(clip, editStartMs=100, editFrames=pair)])
+            with self.assertRaisesRegex(ValueError, "different pictures"):
+                verify_plan(bad, data, dict(opts, cut="editor"), cues)
+        for change in (dict(fps=[30, 0]), dict(frames=157), dict(fps=[30, True])):
+            broken = dict(editor, frameClock=dict(editor["frameClock"], **change))
+            with self.assertRaisesRegex(ValueError, "frame clock"):
+                verify_plan(current, data, dict(opts, cut="editor"), dict(cues, editor=broken))
+        editor["clips"][0].update(inFrame=2)
+        with self.assertRaisesRegex(ValueError, "frame interval"):
+            verify_plan(current, data, dict(opts, cut="editor"), cues)
+
+    def test_continuous_diagram_keeps_tracks_but_never_claims_3d_output(self):
+        data = json.loads(self.body)
+        self.args.layout = "diagram"
+        self.args.last = 1
+        self.args.cut = "full"
+        opts = options(self.args, 4)
+        self.assertTrue(opts["retainTiming"])
+        shots = data["points"][0]["shots"]
+        rows = [
+            dict(point=1, shot=i, tMs=s["tMs"], retained=True, reason="diagram")
+            for i, s in enumerate(shots, 1)
+        ]
+        cov = dict(
+            contacts=3, tracks=3, projected=0, missingTrack=0, missingView=0, playable=3,
+            selected=0, selectedProjections=0, estimatedEyes=0, renderedTimingOnly=3, timingClips=1,
+        )
+        clip = dict(point=1, fromMs=0, toMs=4800, firstFrame=0, frames=144, timing=True)
+        plan = dict(frames=144, clips=[clip], coverage=cov, pointNumbers=[1], review=rows)
+        verify_plan(plan, data, opts)
+        with self.assertRaisesRegex(ValueError, "3D clip"):
+            verify_plan(dict(plan, clips=[dict(clip, timing=False)]), data, opts)
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            verify_plan(plan, data, dict(opts, layout="comparison"))
+        self.args.projections = True
+        with self.assertRaisesRegex(ValueError, "projections"):
+            options(self.args, 4)
 
     def test_timing_diagram_only_for_explicit_comparison(self):
         data = json.loads(self.body)
@@ -507,6 +631,41 @@ class Client(unittest.TestCase):
             self.assertEqual(proof, dict(method="original-avc", input=SDR))
             with self.assertRaisesRegex(ValueError, "dimensions"):
                 portable_movie(path, dict(metadata, codec="avc", height=190), False)
+
+    def test_audio_passthrough_requires_an_exact_continuous_editor_movie(self):
+        editor = dict(
+            durationMs=9400, frameClock=dict(fps=[30, 1], frames=282),
+            clips=[
+                dict(inMs=0, outMs=4691, inFrame=0, outFrame=141),
+                dict(inMs=4692, outMs=9400, inFrame=141, outFrame=282),
+            ],
+        )
+        full = dict(
+            frames=282, fps=30, options=dict(speed=1),
+            clips=[dict(editFrames=[0, 141]), dict(editFrames=[141, 282])],
+        )
+        self.assertTrue(complete_edit(editor, full))
+        self.assertTrue(complete_edit(editor, dict(full, frames=564, fps=60)))
+        for change in (dict(frames=281), dict(options=dict(speed=.5)), dict(clips=full["clips"][:1])):
+            self.assertFalse(complete_edit(editor, dict(full, **change)))
+        self.assertFalse(complete_edit(dict(editor, frameClock=None), full))
+        self.assertFalse(complete_edit(dict(editor, durationMs=9405), full))
+        for change in (dict(inFrame=142), dict(inMs=4694)):
+            clips = [editor["clips"][0], dict(editor["clips"][1], **change)]
+            self.assertFalse(complete_edit(dict(editor, clips=clips), full))
+        self.args.audio = True
+        self.args.cut = "editor"
+        self.args.cues = self.root / "cues.json"
+        self.args.recording = self.root / "old.mp4"
+        self.args.recording.write_bytes(b"changed")
+        self.args.cues.write_text(json.dumps(dict(editor=dict(editor, sha256="b" * 64))))
+        receipt = dict(full, verifiedEdit=True, cuesSha256=sha(self.args.cues.read_bytes()), editorSha256="b"*64)
+        with self.assertRaisesRegex(ValueError, "Editor MP4 changed"):
+            approved_audio(self.args, receipt)
+        self.args.cues.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "Editor cues changed"):
+            approved_audio(self.args, receipt)
+        self.assertIsNone(approved_audio(self.args, dict(receipt, verifiedEdit=False)))
 
     def test_failed_probe_or_decode_does_not_leave_a_deliverable(self):
         def capture(args, analysis, expected, tmp):

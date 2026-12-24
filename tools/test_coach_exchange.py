@@ -146,6 +146,51 @@ class ReviewEvidence(unittest.TestCase):
         reply.pop('replyTo')
         self.assertNotIn('opening', build()[-1])
 
+    def test_unknown_attempt_with_mapped_bounce_can_survive_as_timing_only(self):
+        from replay_cues import encode as encode_cues
+
+        p, r = synthetic(count=4)
+        serve, reply = r['shots'][:2]
+        serve.update(attempt=None, fit=False)
+
+        def build():
+            cues = {}
+            ids = Identities(p, r, 'test')
+            data, report = compile_match(p, r, source_selection(p, r), self.clock, ids, None, cues=cues)
+            return data, report, ids.state(), cues
+
+        data, report, issued, cues = build()
+        self.assertEqual(report['contacts'], 11)
+        self.assertEqual(report['localServeAttemptsUnknown'], 1)
+        self.assertEqual(report['timingOnlyOpenings'], 1)
+        self.assertEqual(report['timingOnly'], 1)
+        opening = cues['points'][0]['opening']
+        self.assertTrue(opening['timingOnly'])
+        self.assertIsNone(opening['shot']['attempt'])
+        self.assertIsNone(opening['shot']['track'])
+        self.assertNotIn('projection', opening['cue'])
+        self.assertLess(opening['shot']['bounce']['tMs'], data['points'][0]['shots'][0]['tMs'])
+        self.assertLess(opening['cue']['imageMarks']['marks'][-1][0], opening['shot']['bounce']['tMs'])
+        full = encode_cues(cues, data, sha(encode(data)))
+        expected = 1 + sum('imageMarks' in s for p in cues['points'] for s in p['shots'])
+        self.assertGreater(expected, 1)
+        self.assertEqual(report['imageMarkShots'], expected)
+        with patch('replay_cues.LIMIT', len(full) - 1):
+            small = encode_cues(cues, data, sha(encode(data)), report)
+        self.assertNotIn(b'imageMarks', small)
+        self.assertTrue(parse(small)['points'][0]['opening']['timingOnly'])
+        self.assertEqual(report['omittedImageMarkShots'], expected)
+        self.assertEqual(report['imageMarkShots'], 0)
+        self.assertIn('imageMarks', opening['cue'])
+        serve['confidence'] = 'low'
+        other, _, again, withheld = build()
+        self.assertNotIn('opening', withheld['points'][0])
+        self.assertEqual(issued, again)
+        self.assertEqual(encode(data), encode(other))
+        serve['confidence'] = 'high'
+        reply['confidence'] = 'low'
+        self.assertNotIn('opening', build()[-1]['points'][0])
+
     def test_image_marks_do_not_displace_the_matched_cues_at_the_size_limit(self):
         from unittest.mock import patch
         from replay_cues import encode as encode_cues
@@ -245,7 +290,12 @@ class ReviewEvidence(unittest.TestCase):
         self.assertEqual(dots['marks'][0], [hit['tMs'], *(round(x, 2) for x in shot['contactPx'])])
         self.assertLess(dots['marks'][-1][0], hit['bounce']['tMs'])
         self.assertEqual(dots['width'], p['assets'][0]['width'])
-        self.assertNotIn('imageMarks', cues['points'][0]['shots'][0])
+        first = data['points'][0]['shots'][0]
+        self.assertIsNotNone(first['track'])
+        marks = cues['points'][0]['shots'][0]['imageMarks']['marks']
+        self.assertEqual(marks[0][0], first['tMs'])
+        self.assertLess(marks[-1][0], first['bounce']['tMs'])
+        self.assertNotIn('imageMarks', first)
         self.assertGreater(report['imageMarkShots'], 0)
         self.assertGreater(report['previewArcs'], 0)
         self.assertGreater(report['withheld.span'], 0)
@@ -841,6 +891,10 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(len(cut['clips']), 2)
         self.assertEqual(cut['clips'][0]['inMs'], 0)
         self.assertEqual(cut['clips'][0]['outMs'], cut['clips'][1]['inMs'])
+        self.assertEqual(cut['clips'][0]['inFrame'], 0)
+        self.assertEqual(cut['clips'][0]['outFrame'], cut['clips'][1]['inFrame'])
+        self.assertEqual(cut['clips'][1]['outFrame'], cut['frameClock']['frames'])
+        self.assertEqual(cut['frameClock']['frames'], result['frames'])
         report = folder / 'export.json'
         saved = parse(report.read_bytes())
         for fields in [dict(revision=-1), dict(state='running'), dict(verifiedDecode=False),

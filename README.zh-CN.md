@@ -52,9 +52,15 @@ python scripts/local_editor.py serve ../../outputs/first --library ../../outputs
 
 用 `plan.contactIndex` 或 `render.contactIndex` 对照拍号与 `shotId`。本地补充的开场发球标为 `origin=opening`。用 `frame / fps` 在成片中定位，帧号从零算起。帧号为空时不要声称有精确对应帧。
 
+新剪辑的提示文件同时记录原片时间和成片帧区间。原速、同帧率且覆盖全部成片时，逐帧保留已审画面，选 `--audio` 可连续保留现场声。无硬件加速的受信设备可加 `--software-gl`，请预留软件渲染时间。
+
+想全程保持同一上下对照画面时，用 `--layout diagram`。上方为原片或已核精剪，下方为触球时序和可核位置。支持 `--cut editor`，无需 WebGL。
+
 三维轨迹缺失时，时序图可逐步显示原机位中已复核的二维球位。每拍最多 64 个点，遮挡区间不补画。屏幕像素不用于计算速度和过网高度。
 
 按[视频交付](skills/tennis-point-edit-review/references/match-exchange.md#生成第一视角视频)从已核工程直接生成成片。`replay_render.py` 从支持 v1 接口的空白复盘页导入本场分析，可选第一视角、三维球场，或在上方同步显示原片或已核剪辑版。只在用户主动选择时打开示例。交付前复核影片、分段、遗漏的触球及画面估计。
+
+本地自动交付可下载一次[固定版引擎](https://courtside-replay-lab.vercel.app/engine/f870364b0bc5b4881c2adf167f53f03e3be2713cdb5d5284a33522640244ef61.tgz)，原样保存并加 `--engine WORK/tenmulate.tgz`。客户端先核对大小和摘要，再从内存加载，在断网的隔离浏览器中渲染。无需解压或启动服务。交互复盘时去掉此项。
 
 用 `--plan-only` 先核对分段，用 `--open --attach` 在指定浏览器中交互复盘，两者都不生成视频。`--cut editor --edited-video WORK/out/review.mp4` 沿用已核剪口与计分板。`--cut highlights --actor viewer --stroke return` 制作接发合集。`--projections` 仅在明确启用后绘制额外估计，结果不进入统计。辅助数据留在本机，单打附件格式保持不变。
 

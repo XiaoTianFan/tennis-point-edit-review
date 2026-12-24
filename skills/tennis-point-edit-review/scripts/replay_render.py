@@ -2,12 +2,15 @@
 
 import argparse
 import base64
+import io
 import json
 import math
+import mimetypes
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 from urllib.parse import urlsplit
 
@@ -20,8 +23,11 @@ from media_probe import identity, metadata
 from replay_cues import LIMIT, SCHEMA as CUES
 
 SITE = "https://tenmulate.xiaotianfanx.com/match-replay"
+ENGINE_SHA256 = "f870364b0bc5b4881c2adf167f53f03e3be2713cdb5d5284a33522640244ef61"
+ENGINE_BYTES = 29_689_873
+VIRTUAL_SITE = "http://127.0.0.1:4173/match-replay"
 LOCAL = ("localhost", "127.0.0.1", "::1")
-STACKED = ("comparison", "court-comparison")
+STACKED = ("comparison", "court-comparison", "diagram")
 COURT = ("court", "court-comparison")
 
 
@@ -42,6 +48,44 @@ def trusted(url, *, browser=False):
         "Use the official match page or an explicit loopback port",
     )
     return url.rstrip("/")
+
+
+def read_engine(source):
+    """Check the pinned website before parsing. No extraction, server or user files in the map."""
+    path = safe_path(source)
+    check(path.is_file() and path.stat().st_size == ENGINE_BYTES, "Wrong replay engine archive size")
+    with path.open("rb") as handle:
+        body = handle.read(ENGINE_BYTES + 1)
+    check(sha(body) == ENGINE_SHA256, "Wrong replay engine SHA-256")
+    assets = {}
+    with tarfile.open(fileobj=io.BytesIO(body), mode="r:gz") as archive:
+        for item in archive:
+            if item.isdir():
+                continue
+            name = item.name.removeprefix("./")
+            check(
+                item.isfile() and not name.startswith("/") and ".." not in name.split("/") and name not in assets,
+                "Invalid replay engine asset",
+            )
+            with archive.extractfile(item) as asset:
+                assets[name] = asset.read()
+    check("index.html" in assets, "Missing replay application")
+    return assets
+
+
+def engine_request(route, origin, assets):
+    """Fulfil only a known asset on the virtual origin, even if a server exists on that port."""
+    url = route.request.url
+    if route.request.method != "GET" or not url.startswith(origin):
+        return route.abort()
+    name = urlsplit(url).path.removeprefix("/")
+    if name == "match-replay":
+        name = "index.html"
+    if name not in assets:
+        return route.abort()
+    types = {".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".html": "text/html"}
+    mime = types.get(Path(name).suffix) or mimetypes.guess_type(name)[0] or "application/octet-stream"
+    return route.fulfill(body=assets[name], content_type=mime)
 
 
 def inputs(args):
@@ -162,6 +206,10 @@ def inputs(args):
 
 def options(args, count):
     check(
+        args.layout != "diagram" or not args.projections,
+        "A continuous diagram uses recorded evidence only. Omit --projections.",
+    )
+    check(
         not args.retain_timing or args.layout in STACKED,
         "Timing diagrams require a comparison with verified footage",
     )
@@ -219,7 +267,7 @@ def options(args, count):
         minShots=args.min_shots,
         actor=args.actor,
         stroke=args.stroke,
-        retainTiming=args.retain_timing,
+        retainTiming=args.retain_timing or args.layout == "diagram",
         projections=args.projections,
         camera=dict(height=args.eye_height, setback=args.setback, fov=args.fov, tracking=args.tracking),
     )
@@ -251,7 +299,7 @@ def file_handle(page, path):
 def verify_review(rows, data, observations, included, counts, opts):
     """Bind the omission list to original contact times, even for an empty plan."""
     check(isinstance(rows, list), "Missing coverage details")
-    reasons = {"gap", "noFlight", "unknownEnd", "noView", "tooShort", "outsideCut", "reset", "filter"}
+    reasons = {"gap", "noFlight", "unknownEnd", "noView", "tooShort", "outsideCut", "reset", "filter", "diagram"}
     previous = (0, 0)
     gaps = {n for n, shots in observations.items() if not shots}
     retained = omitted = 0
@@ -287,7 +335,8 @@ def verify_review(rows, data, observations, included, counts, opts):
         check(
             ms == t
             and keep == ((n, t) in included)
-            and (not keep or reason in ("noFlight", "unknownEnd", "noView"))
+            and (not keep or reason in ("noFlight", "unknownEnd", "noView", "diagram"))
+            and (reason != "diagram" or keep and opts["layout"] == "diagram" and evidence and point["nearId"])
             and reason != "gap"
             and (reason != "noFlight" or not evidence)
             and (reason != "noView" or evidence and point["nearId"] and opts["layout"] not in COURT)
@@ -347,21 +396,50 @@ def verify_plan(plan, data, opts, cues=None, *, inspect=False):
         isinstance(clips, list) and bool(clips) != empty,
         "No clip manifest. Update the Tenmulate replay page.",
     )
-    total = prior = duration = 0
+    total = prior = duration = edited_frames = 0
+    grid = None
     edited = opts["cut"] == "editor"
+    diagram = opts["layout"] == "diagram"
     approved = {}
     if edited:
         reference = cues["editor"]
         check(plan.get("editorSha256") == reference["sha256"], "Wrong editor cut")
+        if "frameClock" in reference:
+            grid = reference["frameClock"]
+            check(
+                type(grid) is dict and set(grid) == {"fps", "frames"}
+                and type(grid["fps"]) is list and len(grid["fps"]) == 2
+                and all(type(x) is int and 1 <= x <= 2**53 - 1 for x in [*grid["fps"], grid["frames"]]),
+                "Invalid editor frame clock",
+            )
+            num, den = grid["fps"]
+            tick_ms = 1000 * den / num
+            check(
+                1 <= num / den <= 240 and abs(grid["frames"] * tick_ms - reference["durationMs"]) <= .500001,
+                "Invalid editor frame clock",
+            )
+        last_frame = last_ms = 0
         for item in reference["clips"]:
             key = (item["point"], item["fromMs"], item["toMs"])
             check(
                 key not in approved
-                and 0 <= item["inMs"] < item["outMs"] <= reference["durationMs"]
+                and last_ms <= item["inMs"] < item["outMs"] <= reference["durationMs"]
                 and item["outMs"] - item["inMs"] == key[2] - key[1],
                 "Invalid editor interval",
             )
-            approved[key] = item["inMs"]
+            last_ms = item["outMs"]
+            if grid:
+                start, stop = item.get("inFrame"), item.get("outFrame")
+                check(
+                    type(start) is int and type(stop) is int and last_frame <= start < stop <= grid["frames"]
+                    and abs(start * tick_ms - item["inMs"]) <= tick_ms / 2 + 1
+                    and abs(stop * tick_ms - item["outMs"]) <= tick_ms / 2 + 2,
+                    "Invalid editor frame interval",
+                )
+                last_frame = stop
+            else:
+                check("inFrame" not in item and "outFrame" not in item, "Unexpected editor frames")
+            approved[key] = item
     else:
         check(plan.get("editorSha256") is None, "Unexpected editor movie")
     # Count contact events separately from the browser's totals. Neither a
@@ -419,15 +497,27 @@ def verify_plan(plan, data, opts, cues=None, *, inspect=False):
         point = data["points"][n - 1]
         if edited:
             check(
-                (n, a, b) in approved and clip.get("editStartMs") == approved[n, a, b],
+                (n, a, b) in approved and type(clip.get("editStartMs")) is int
+                and clip["editStartMs"] == approved[n, a, b]["inMs"],
                 "Edited comparison uses a different source interval",
             )
         else:
             check("editStartMs" not in clip, "Unexpected editor clock")
+        if grid:
+            item = approved[n, a, b]
+            check(
+                clip.get("editFrames") == [item["inFrame"], item["outFrame"]]
+                and all(type(x) is int for x in clip["editFrames"]),
+                "Edited comparison uses different pictures",
+            )
+            edited_frames += item["outFrame"] - item["inFrame"]
+        else:
+            check("editFrames" not in clip, "Unexpected editor frames")
         extra = cues["points"][n - 1] if cues else {}
         bounds = extra.get("cuts", [[point["startMs"], point["endMs"]]])
         hits = [h for h in observations[n] if a <= h[0] < b]
         timing = clip.get("timing", False)
+        check(not diagram or timing is True, "Continuous diagram unexpectedly includes a 3D clip")
         check(
             type(timing) is bool and (not timing or opts.get("retainTiming")), "Unexpected timing-only clip"
         )
@@ -449,7 +539,10 @@ def verify_plan(plan, data, opts, cues=None, *, inspect=False):
             check(any(track or arc for _, track, arc in hits), "Clip has no supported flight")
             included_tracks += sum(track for _, track, _ in hits)
             included_arcs += sum(arc for _, _, arc in hits)
-        duration += (b - a) / opts["speed"]
+        if grid:
+            duration = edited_frames * den * 1000 / (num * opts["speed"])
+        else:
+            duration += (b - a) / opts["speed"]
         expected = max(1, math.floor(duration * fps / 1000 + 0.5) - total)
         check(count == expected, "Clip clock mismatch")
         prior, total = b, total + count
@@ -480,7 +573,9 @@ def verify_plan(plan, data, opts, cues=None, *, inspect=False):
         and c["tracks"] == tracks
         and c["projected"] == projected
         and c["selected"] + c["renderedTimingOnly"] == included
-        and timing_hits <= c["renderedTimingOnly"] <= c["missingTrack"] + c["missingView"]
+        and timing_hits <= c["renderedTimingOnly"]
+        and (c["renderedTimingOnly"] == included and c["selected"] == 0 if diagram
+             else c["renderedTimingOnly"] <= c["missingTrack"] + c["missingView"])
         and c["selectedProjections"] <= included_arcs
         and c["selected"] - c["selectedProjections"] <= included_tracks
         and c["tracks"] + c["projected"] == c["playable"] + c["missingView"]
@@ -623,7 +718,7 @@ def run_page(page, args, analysis, expected, temp):
             raise
         raise ValueError(
             "This page did not expose the Tenmulate replay API v1. No files were sent. "
-            "Use a compatible local build on --site. A sample page cannot deliver your match."
+            "Use the checked --engine archive or a compatible local build on --site."
         ) from exc
     check(trusted(page.url) == trusted(args.site), "Replay page changed before import")
     check(
@@ -789,7 +884,10 @@ def capture(args, analysis, expected, temp):
         browser = pw.chromium.launch(
             headless=not args.show,
             executable_path=args.chromium,
-            args=["--enable-unsafe-swiftshader"] if args.software_gl else [],
+            # With software WebGL, keep video and diagram compositing on the CPU.
+            args=["--enable-unsafe-swiftshader", "--disable-accelerated-2d-canvas"]
+            if args.software_gl
+            else [],
         )
         try:
             ctx = browser.new_context(
@@ -798,12 +896,16 @@ def capture(args, analysis, expected, temp):
             origin = site.rsplit("/", 1)[0] + "/"
 
             def allow(route):
+                if args.engine:
+                    return engine_request(route, origin, args.engine_assets)
                 url = route.request.url
                 if route.request.method == "GET" and url.startswith(origin):
                     return route.continue_()
                 return route.abort()
 
             ctx.route("**/*", allow)
+            if args.engine:
+                ctx.set_offline(True)
             page = ctx.new_page()
             page.goto(site, wait_until="domcontentloaded")
             return run_page(page, args, analysis, expected, temp)
@@ -811,7 +913,44 @@ def capture(args, analysis, expected, temp):
             browser.close()
 
 
-def portable_movie(path, result, audio):
+def complete_edit(editor, result):
+    """A full, normal-speed approved movie can keep the exact AAC packets and edit list."""
+    grid = editor.get("frameClock")
+    clips = result["clips"]
+    if not grid or not clips or result["options"]["speed"] != 1 or len(clips) != len(editor["clips"]):
+        return False
+    num, den = grid["fps"]
+    if abs(result["frames"] / result["fps"] - grid["frames"] * den / num) > .001:
+        return False
+    prior_frame = prior_ms = 0
+    for clip, ref in zip(clips, editor["clips"]):
+        if (
+            clip.get("editFrames") != [ref["inFrame"], ref["outFrame"]]
+            or prior_frame != ref["inFrame"]
+            or abs(ref["inMs"] - prior_ms) > 1
+        ):
+            return False
+        prior_frame, prior_ms = ref["outFrame"], ref["outMs"]
+    return prior_frame == grid["frames"] and abs(prior_ms - editor["durationMs"]) <= 1
+
+
+def approved_audio(args, result):
+    """Read only the local file already bound to this exact cut and receipt."""
+    if not args.audio or args.cut != "editor" or not result.get("verifiedEdit"):
+        return None
+    extra = read_bytes(args.cues)
+    check(sha(extra) == result["cuesSha256"], "Editor cues changed during export")
+    editor = parse(extra)["editor"]
+    if not complete_edit(editor, result):
+        return None
+    movie = safe_path(args.recording)
+    check(identity(movie)["sha256"] == editor["sha256"] == result["editorSha256"], "Editor MP4 changed")
+    tracks = [s for s in metadata(movie)["streams"] if s["codec_type"] == "audio"]
+    check(len(tracks) == 1 and tracks[0]["codec_name"] == "aac", "Expected approved AAC audio")
+    return movie
+
+
+def portable_movie(path, result, audio, *, approved=None):
     """Normalize canvas output, preserving frame times. Never use this for an original camera file."""
     try:
         streams = metadata(path)["streams"]
@@ -828,7 +967,8 @@ def portable_movie(path, result, audio):
         "Browser codec or dimensions disagree with the render receipt",
     )
     tags = {k: v.get(k) for k in SDR}
-    if tags == SDR and v["pix_fmt"] == "yuv420p" and result["codec"] == "avc":
+    ready = tags == SDR and v["pix_fmt"] == "yuv420p" and result["codec"] == "avc"
+    if ready and not approved:
         return path, dict(method="original-avc", input=tags)
 
     # WebCodecs can emit full-range AVC with the canvas sRGB transfer function.
@@ -849,22 +989,17 @@ def portable_movie(path, result, audio):
         f"zscale=min={matrix}:tin={transfer}:pin={primaries}:rin={span}:"
         "t=bt709:m=bt709:p=bt709:r=limited:d=error_diffusion,format=yuv420p"
     )
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-nostdin",
-            "-xerror",
-            "-n",
-            "-i",
-            str(path),
-            "-map",
-            "0:v:0",
-            "-map",
-            "0:a:0?",
-            "-map_metadata",
-            "-1",
+    command = ["ffmpeg", "-v", "error", "-nostdin", "-xerror", "-n", "-i", str(path)]
+    if approved:
+        command.extend(["-i", str(approved)])
+    command.extend(["-map", "0:v:0", "-map", "1:a:0" if approved else "0:a:0?", "-map_metadata", "-1",
+                    "-map_chapters", "-1"])
+    if ready:
+        command.extend(["-c:v", "copy"])
+        report = dict(method="original-avc", input=tags)
+    else:
+        report = dict(method="canvas-to-sdr", input=tags, filter=transform)
+        command.extend([
             "-vf",
             transform,
             "-fps_mode",
@@ -883,19 +1018,22 @@ def portable_movie(path, result, audio):
             "bt709",
             "-color_primaries",
             "bt709",
-            "-c:a",
-            "copy" if sound and sound[0]["codec_name"] == "aac" else "aac",
-            "-movflags",
-            "+faststart",
-            str(converted),
-        ],
-        check=True,
-    )
-    return converted, dict(method="canvas-to-sdr", input=tags, filter=transform)
+        ])
+    audio_codec = "copy" if approved or sound and sound[0]["codec_name"] == "aac" else "aac"
+    command.extend(["-c:a", audio_codec, "-movflags", "+faststart", str(converted)])
+    subprocess.run(command, check=True)
+    if approved:
+        check(identity(approved)["sha256"] == result["editorSha256"], "Editor MP4 changed")
+        report["audio"] = "approved-aac"
+    return converted, report
 
 
 def deliver(args):
     options(args, args.last or 1)
+    if args.engine:
+        check(not (args.attach or args.open), "--engine requires an isolated browser")
+        args.engine_assets = read_engine(args.engine)
+        args.site = VIRTUAL_SITE
     trusted(args.site)
     if args.attach:
         trusted(args.attach, browser=True)
@@ -906,7 +1044,10 @@ def deliver(args):
         check(not args.open or args.attach, "--open requires --attach to keep the interactive page open")
         analysis, expected = inputs(args)
         _, plan = capture(args, analysis, expected, None)
-        return dict(schema="tenmulate-replay-plan/v1", plan=plan, rendered=False, opened=args.open)
+        preview = dict(schema="tenmulate-replay-plan/v1", plan=plan, rendered=False, opened=args.open)
+        if args.engine:
+            preview["engineSha256"] = ENGINE_SHA256
+        return preview
     check(args.output, "Choose a new MP4 output path or use --plan-only")
     output = safe_path(args.output)
     report = output.with_suffix(".replay.json")
@@ -920,7 +1061,7 @@ def deliver(args):
         folder = Path(tmp)
         path, result = capture(args, analysis, expected, folder)
         progress("preparing-mp4", frames=result["frames"])
-        path, conversion = portable_movie(path, result, args.audio)
+        path, conversion = portable_movie(path, result, args.audio, approved=approved_audio(args, result))
         progress("checking-mp4", frames=result["frames"])
         verify_movie(
             path,
@@ -939,6 +1080,8 @@ def deliver(args):
             conversion=conversion,
             outputColor=SDR,
         )
+        if args.engine:
+            proof["engineSha256"] = ENGINE_SHA256
         with report.open("x", encoding="utf-8") as handle:
             json.dump(proof, handle, indent=2, allow_nan=False)
         return dict(**proof, path=str(output), receipt=str(report))
@@ -975,7 +1118,7 @@ def parser():
     p.add_argument("--cues", type=Path)
     p.add_argument("--cues-sha256")
     p.add_argument("--viewer", required=True)
-    p.add_argument("--layout", required=True, choices=("pov", "comparison", *COURT))
+    p.add_argument("--layout", required=True, choices=("pov", "comparison", *COURT, "diagram"))
     p.add_argument(
         "--orbit",
         type=float,
@@ -1016,7 +1159,11 @@ def parser():
     p.add_argument("--setback", type=float, default=0.86)
     p.add_argument("--fov", type=float, default=0, help="Horizontal degrees. 0 for adaptive.")
     p.add_argument("--tracking", type=float, default=1)
-    p.add_argument("--site", default=SITE)
+    engine = p.add_mutually_exclusive_group()
+    engine.add_argument("--site", default=SITE)
+    engine.add_argument(
+        "--engine", type=Path, help="Checked Tenmulate .tgz for offline planning or rendering in isolation"
+    )
     p.add_argument("--chromium", default=os.environ.get("TENNIS_CHROMIUM"))
     p.add_argument(
         "--attach", help="Explicit local CDP endpoint for a browser already on the empty match page"

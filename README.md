@@ -116,12 +116,18 @@ imports into an empty tab, checks the analysis identity, renders the selected
 points and fully decodes the saved MP4. The receipt records the points
 included and skipped. A sample cannot satisfy this request.
 
+For a local render, download the checked website build once. Keep it as a
+compressed file. The client checks its size and SHA-256 before opening the
+project. It serves the app from memory in a browser context with networking
+disabled. The receipt includes `engineSha256`. Reuse the archive offline.
+
 ```sh
 python -m pip install "playwright>=1.61"
 python -m playwright install chromium
+curl -fL "https://courtside-replay-lab.vercel.app/engine/f870364b0bc5b4881c2adf167f53f03e3be2713cdb5d5284a33522640244ef61.tgz" -o WORK/tenmulate.tgz
 python skills/tennis-point-edit-review/scripts/replay_render.py WORK/pov.mp4 \
   --project WORK/edit --selection WORK/selection.json --series WORK/replay-series \
-  --cues WORK/replay.json --kit "$kit" --viewer A --layout pov
+  --cues WORK/replay.json --kit "$kit" --viewer A --layout pov --engine WORK/tenmulate.tgz
 ```
 
 For comparison use `--layout comparison`. A project can supply the bound
@@ -140,11 +146,20 @@ substitute for either recording.
 | Open interactive review only | Omit the output and add `--open --attach http://127.0.0.1:9222` for an authorized local browser with one empty replay page. A verified comparison keeps the selected video in that visit. |
 | Monitor a long job | Browser stage, progress and available time estimates go to stderr about every 10 seconds. Check the final receipt on stdout after successful exit and save the MP4. |
 | Preserve footage with no usable 3D view | Add `--retain-timing` to a comparison. Combine with `--cut highlights --actor viewer --stroke return` to retain the selected returns with discrete timing diagrams. Count those separately from 3D shots. Gaps stay out. |
+| Keep one diagram for the whole cut | `--layout diagram` puts the verified video above recorded events. For the approved MP4, use `--cut editor`. No WebGL or projected flights. |
 | Select the view | `--layout pov`, `comparison`, `court` or `court-comparison`. Use `--orbit 0 -7.6 -2 24 15.5` in a court view. |
 | Compare B's returns | `--viewer B --cut highlights --actor viewer --stroke return --speed 0.75` |
 | Keep pauses | `--cut full`. Default `compact` trims waits and superseded attempts. |
 
-Use `--site http://127.0.0.1:4173/match-replay` for a trusted local build.
+For interactive use, omit `--engine` and use a compatible official page
+or `--site http://127.0.0.1:4173/match-replay` for your trusted local build.
+If the live site lacks API v1, use the archive for unattended rendering.
+Use `--software-gl` on a trusted machine without hardware acceleration.
+Allow extra time for CPU rendering. New editor cues keep the exact approved
+frame ranges alongside source time. A full normal-speed comparison at the
+same frame rate keeps the approved pictures and continuous court audio
+when you select `--audio`.
+
 The optional `--replay-cues` file from `match-export` carries timing, hands,
 responses, movement and validated launch evidence. `--projections` explicitly
 enables screened, lower-confidence estimates when available. The renderer

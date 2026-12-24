@@ -172,23 +172,37 @@ def local_opening(point, cuts, reply, by_id, derived, ids, clock, report):
     shot = contact(
         serve, row, clock, point["serverId"], ids, pid, Counter(), detail=True, local_id=pid + "-serve"
     )
-    if not shot["track"] or shot["bounce"]["tMs"] >= returned["tMs"]:
+    bounce = shot["bounce"]
+    if not bounce or not bounce["xyM"] or bounce["tMs"] >= returned["tMs"]:
         return
-    samples = shot["track"]["samples"]
     sign = -1 if point["serverId"] == point["nearId"] else 1
-    x, y = shot["bounce"]["xyM"]
-    if (
-        len(samples) > 2048
-        or any(b[0] - a[0] > 400 for a, b in zip(samples, samples[1:]))
-        or samples[0][2] * sign <= 0
-        or y * sign >= 0
-        or abs(x) > 4.4
-        or abs(y) > 6.7
+    x, y = bounce["xyM"]
+    if y * sign >= 0 or abs(x) > 4.4 or abs(y) > 6.7:
+        return
+    if shot["track"]:
+        samples = shot["track"]["samples"]
+        if (
+            len(samples) > 2048
+            or any(b[0] - a[0] > 400 for a, b in zip(samples, samples[1:]))
+            or samples[0][2] * sign <= 0
+        ):
+            return
+        extra_flight(shot, returned, row, reply, clock, report)
+    elif (
+        row.get("bounceStatus") != "mapped"
+        or row.get("feetStatus") == "conflict"
+        or serve.get("netTouch") in ("cord", "possibleCord")
+        or serve.get("miss") == "net"
+        or reply.get("confidence") not in ("high", "medium")
     ):
         return
-    extra_flight(shot, returned, row, reply, clock, report)
     cue = shot_cue(serve, shot, returned["tMs"], row, ids, clock, report)
     report["localServeAttemptsUnknown"] += 1
+    if not shot["track"]:
+        # Do not silently downgrade a damaged tracked opening. Readers must
+        # recognize this explicit mode and keep the ball in the diagram.
+        report["timingOnlyOpenings"] += 1
+        return dict(shot=shot, cue=dict(cue, linked=False), timingOnly=True)
     return dict(shot=shot, cue=dict(cue, linked=False))
 
 
@@ -232,8 +246,7 @@ def height_bands(s, shot, derived, clock, stop):
 def image_marks(s, shot, size, clock, stop):
     """Retain discrete image observations only. Never manufacture a court-space track."""
     if (
-        shot["track"]
-        or s["status"] != "reviewed"
+        s["status"] != "reviewed"
         or s.get("clock") != "source"
         or not s.get("clockEvidence")
         or s.get("gap")
@@ -280,6 +293,37 @@ def enrich(record, selected, points, derived, ids, clock, report, cues, maps, *,
     hands = {ids.player(p): record["profiles"].get(p, {}).get("hand", "unknown") for p in ids.people}
     cues.update(schema=SCHEMA, hands=hands, points=[])
     mark_bytes = 0
+
+    def camera_marks(item, s, shot, stop):
+        nonlocal mark_bytes
+        size = sizes[views[s["viewId"]]["assetId"]]
+        image = image_marks(pixels[s["id"]], shot, size, clock, stop)
+        if image:
+            cost = len(json.dumps(image, separators=(",", ":"))) + 16
+            if mark_bytes + cost <= LIMIT // 4:
+                item["imageMarks"] = image
+                mark_bytes += cost
+                report["imageMarkShots"] += 1
+            else:
+                report["omittedImageMarkShots"] += 1
+
+    # Keep the limited camera budget for contacts without a 3D alternative
+    # first. Tracked shots can also appear in a continuous diagram.
+    tracked = []
+
+    def timing_evidence(item, s, shot, stop):
+        if shot["track"]:
+            tracked.append((item, s, shot, stop))
+            return
+        row = derived[s["id"]]
+        reason = row["flight"].get("reason") or "anchor"
+        report["withheld." + (reason if item["sourceClock"] else "clock")] += 1
+        bands = height_bands(s, shot, row, clock, stop)
+        if bands:
+            item["heightBands"] = bands
+            report["heightBandShots"] += 1
+        camera_marks(item, s, shot, stop)
+
     for (_, ranges), point in zip(selected, points):
         cuts = [[clock.boundary(a), clock.boundary(b)] for a, b in ranges]
         check(all(a < b for a, b in cuts), "Source cut too short for the replay clock")
@@ -302,23 +346,7 @@ def enrich(record, selected, points, derived, ids, clock, report, cues, maps, *,
             ):
                 extra_flight(shot, next_shot, row, reply, clock, report)
             item = shot_cue(s, shot, min(stop, window[1]), row, ids, clock, report)
-            if not shot["track"]:
-                reason = row["flight"].get("reason") or "anchor"
-                report["withheld." + (reason if item["sourceClock"] else "clock")] += 1
-                bands = height_bands(s, shot, row, clock, min(stop, window[1]))
-                if bands:
-                    item["heightBands"] = bands
-                    report["heightBandShots"] += 1
-                size = sizes[views[s["viewId"]]["assetId"]]
-                image = image_marks(pixels[s["id"]], shot, size, clock, min(stop, window[1]))
-                if image:
-                    cost = len(json.dumps(image, separators=(",", ":"))) + 16
-                    if mark_bytes + cost <= LIMIT // 4:
-                        item["imageMarks"] = image
-                        mark_bytes += cost
-                        report["imageMarkShots"] += 1
-                    else:
-                        report["omittedImageMarkShots"] += 1
+            timing_evidence(item, s, shot, min(stop, window[1]))
             projection = local_projection(s, row, shot, views[s["viewId"]], maps[s["viewId"]], clock)
             if projection and point["nearId"]:
                 item["projection"] = projection
@@ -341,8 +369,11 @@ def enrich(record, selected, points, derived, ids, clock, report, cues, maps, *,
         first = source[shots[0]["shotId"]] if shots else None
         opening = local_opening(point, cuts, first, by_id, derived, ids, clock, report)
         if opening:
+            timing_evidence(opening["cue"], by_id[first["replyTo"]], opening["shot"], shots[0]["tMs"])
             entry["opening"] = opening
         cues["points"].append(entry)
+    for args in tracked:
+        camera_marks(*args)
 
 
 def encode(cues, data, checksum, report=None):
@@ -357,14 +388,19 @@ def encode(cues, data, checksum, report=None):
             break
         points = []
         dropped = 0
+        def without_optional(cue):
+            nonlocal dropped
+            if field not in cue:
+                return cue
+            dropped += 1
+            return {k: v for k, v in cue.items() if k != field}
+
         for point in cue_data["points"]:
-            shots = []
-            for cue in point["shots"]:
-                if field in cue:
-                    dropped += 1
-                    cue = {k: v for k, v in cue.items() if k != field}
-                shots.append(cue)
-            points.append(dict(point, shots=shots))
+            reduced = dict(point, shots=[without_optional(cue) for cue in point["shots"]])
+            if "opening" in point:
+                opening = point["opening"]
+                reduced["opening"] = dict(opening, cue=without_optional(opening["cue"]))
+            points.append(reduced)
         if dropped:
             cue_data["points"] = points
             body = (json.dumps(cue_data, allow_nan=False, separators=(",", ":")) + "\n").encode()
