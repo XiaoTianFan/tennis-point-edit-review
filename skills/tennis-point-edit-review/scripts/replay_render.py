@@ -162,8 +162,8 @@ def inputs(args):
 
 def options(args, count):
     check(
-        not args.retain_timing or (args.layout in STACKED and args.cut in ("full", "editor")),
-        "Timing diagrams require full or editor cut comparison",
+        not args.retain_timing or args.layout in STACKED,
+        "Timing diagrams require a comparison with verified footage",
     )
     check(
         0.25 <= args.speed <= 2
@@ -242,11 +242,105 @@ def file_handle(page, path):
         node.dispose()
 
 
-def verify_plan(plan, data, opts, cues=None):
+def verify_review(rows, data, observations, included, counts, opts):
+    """Bind the omission list to original contact times, even for an empty plan."""
+    check(isinstance(rows, list), "Missing coverage details")
+    reasons = {"gap", "noFlight", "unknownEnd", "noView", "tooShort", "outsideCut", "reset", "filter"}
+    previous = (0, 0)
+    gaps = {n for n, shots in observations.items() if not shots}
+    retained = omitted = 0
+    for row in rows:
+        check(
+            type(row) is dict and set(row) == {"point", "shot", "tMs", "retained", "reason"},
+            "Invalid coverage entry",
+        )
+        n, j, ms = row["point"], row["shot"], row["tMs"]
+        reason, keep = row["reason"], row["retained"]
+        check(
+            type(n) is int
+            and n in observations
+            and (j is None or type(j) is int and 1 <= j <= len(observations[n]))
+            and (ms is None or type(ms) is int)
+            and (n, j or 0) > previous
+            and type(keep) is bool
+            and isinstance(reason, str)
+            and reason in reasons,
+            "Invalid coverage order or reason",
+        )
+        previous = (n, j or 0)
+        point = data["points"][n - 1]
+        if j is None:
+            check(
+                n in gaps and reason == "gap" and not keep and ms == point["startMs"],
+                "Invalid coverage gap",
+            )
+            gaps.remove(n)
+            continue
+        t, track, projection = observations[n][j - 1]
+        evidence = track or projection
+        check(
+            ms == t
+            and keep == ((n, t) in included)
+            and (not keep or reason in ("noFlight", "unknownEnd", "noView"))
+            and reason != "gap"
+            and (reason != "noFlight" or not evidence)
+            and (reason != "noView" or evidence and point["nearId"] and opts["layout"] not in COURT)
+            and (reason != "unknownEnd" or evidence and point["nearId"] is None)
+            and (reason != "filter" or opts["cut"] == "highlights")
+            and (reason != "tooShort" or opts["minShots"] > 1)
+            and (reason != "reset" or opts["cut"] in ("compact", "highlights")),
+            "Coverage details disagree with the source or cut",
+        )
+        retained += keep
+        omitted += 1
+    check(
+        not gaps
+        and omitted + counts["selected"] == counts["contacts"]
+        and retained == counts["renderedTimingOnly"],
+        "Incomplete coverage details",
+    )
+
+
+def verify_index(rows, provenance, clips, fps, speed):
+    """Rebuild shot IDs and seek frames from source evidence and verified intervals."""
+    check(type(rows) is list and len(rows) == len(provenance), "Incomplete contact index")
+    index = 0
+    occupied = {}
+    for ref in provenance:
+        t = ref["tMs"]
+        while index < len(clips) and clips[index]["toMs"] <= t:
+            index += 1
+        if index == len(clips) or t < clips[index]["fromMs"]:
+            continue
+        cut = clips[index]
+        check(cut["point"] == ref["point"], "Wrong point in contact index")
+        ref["clip"] = index + 1
+        tick = (t - cut["fromMs"]) * fps / (1000 * speed)
+        nearest = min(cut["frames"] - 1, math.floor(tick + 0.5))
+        if abs(nearest - tick) <= 0.500001:
+            frame = cut["firstFrame"] + nearest
+            # At coarse rates only the final contact on a tick owns the pose.
+            if frame in occupied:
+                occupied[frame]["frame"] = None
+            ref["frame"] = frame
+            occupied[frame] = ref
+    # Avoid equating True with frame 1 or an integer with a float.
+    for row, ref in zip(rows, provenance):
+        check(
+            type(row) is dict and row == ref and all(type(row[k]) is type(v) for k, v in ref.items()),
+            "Contact index does not match the recording, shot IDs or movie clock",
+        )
+
+
+def verify_plan(plan, data, opts, cues=None, *, inspect=False):
     """Check the original and output clocks before committing to a long render."""
     frames, fps = plan["frames"], opts["fps"]
     clips = plan.get("clips")
-    check(isinstance(clips, list) and clips, "No clip manifest. Update the Tenmulate replay page.")
+    empty = inspect and frames == 0 and plan.get("pointNumbers") == [] and "review" in plan
+    check(
+        isinstance(clips, list) and bool(clips) != empty,
+        "No clip manifest. Update the Tenmulate replay page.",
+    )
     total = prior = duration = 0
     edited = opts["cut"] == "editor"
     approved = {}
@@ -267,6 +361,7 @@ def verify_plan(plan, data, opts, cues=None):
     # Count contact events separately from the browser's totals. Neither a
     # missing camera nor an optional projection counts as an observed track.
     observations = {}
+    provenance = []
     unnumbered = tracks = projected = contacts = 0
     for n in range(opts["first"], opts["last"] + 1):
         point = data["points"][n - 1]
@@ -279,7 +374,20 @@ def verify_plan(plan, data, opts, cues=None):
             shots = [opening["shot"], *shots]
             cues_by_id[opening["shot"]["shotId"]] = opening["cue"]
         observations[n] = []
-        for shot in shots:
+        for j, shot in enumerate(shots, 1):
+            if "contactIndex" in plan:
+                provenance.append(
+                    dict(
+                        point=n,
+                        pointId=point["pointId"],
+                        shot=j,
+                        shotId=shot["shotId"],
+                        tMs=shot["tMs"],
+                        origin="opening" if j == 1 and "opening" in row else "analysis",
+                        clip=None,
+                        frame=None,
+                    )
+                )
             contacts += 1
             samples = (shot.get("track") or {}).get("samples", [])
             arc = (cues_by_id.get(shot["shotId"], {}).get("projection") or {}).get("arc")
@@ -289,6 +397,7 @@ def verify_plan(plan, data, opts, cues=None):
             projected += projection
             observations[n].append((shot["tMs"], track, projection))
     numbers = []
+    in_movie = set()
     timing_clips = included = included_tracks = included_arcs = timing_hits = 0
     for clip in clips:
         check(isinstance(clip, dict), "Missing clip details")
@@ -326,6 +435,7 @@ def verify_plan(plan, data, opts, cues=None):
         if opts["cut"] == "full":
             check([a, b] in bounds, "Full point changed its source interval")
         included += len(hits)
+        in_movie.update((n, h[0]) for h in hits)
         if timing:
             timing_clips += 1
             timing_hits += len(hits)
@@ -370,9 +480,11 @@ def verify_plan(plan, data, opts, cues=None):
         and c["tracks"] + c["projected"] == c["playable"] + c["missingView"]
         and c.get("timingClips", 0) == timing_clips
         and (
-            0 < c["selected"] <= c["playable"]
+            (empty and c["selected"] == 0)
+            or 0 < c["selected"] <= c["playable"]
             or (
                 c["selected"] == 0
+                and timing_clips > 0
                 and timing_clips == len(clips)
                 and c["renderedTimingOnly"] >= timing_clips
             )
@@ -382,6 +494,10 @@ def verify_plan(plan, data, opts, cues=None):
         and (opts["projections"] or not c["projected"]),
         "Missing or inconsistent replay coverage",
     )
+    if "review" in plan:
+        verify_review(plan["review"], data, observations, in_movie, c, opts)
+    if "contactIndex" in plan:
+        verify_index(plan["contactIndex"], provenance, clips, fps, opts["speed"])
 
 
 def attached_movie(task, local, size):
@@ -503,7 +619,13 @@ def run_page(page, args, analysis, expected, temp):
         auth = dict(session=loaded["session"], sha256=expected["sha256"])
         receipt(loaded, expected)
         opts = options(args, expected["pointCount"])
-        plan = page.evaluate("([auth, opts]) => window.tenmulateReplay.configure(auth, opts)", [auth, opts])
+        plan = page.evaluate(
+            """([auth, opts, inspect]) => {
+              const api = window.tenmulateReplay;
+              return inspect && typeof api.inspect === 'function' ? api.inspect(auth, opts) : api.configure(auth, opts);
+            }""",
+            [auth, opts, args.plan_only],
+        )
         receipt(
             plan,
             dict(
@@ -516,7 +638,11 @@ def run_page(page, args, analysis, expected, temp):
             ),
         )
         check(
-            type(plan.get("frames")) is int and plan["frames"] > 0 and plan.get("pointNumbers"),
+            type(plan.get("frames")) is int
+            and (
+                plan["frames"] > 0 and plan.get("pointNumbers")
+                or args.plan_only and plan["frames"] == 0 and plan.get("pointNumbers") == []
+            ),
             "No supported points to render for this viewer",
         )
         included = plan["pointNumbers"]
@@ -537,7 +663,7 @@ def run_page(page, args, analysis, expected, temp):
             sha(body) == expected["sha256"] and (not extra or sha(extra) == expected["cuesSha256"]),
             "Local input changed during replay preparation",
         )
-        verify_plan(plan, parse(body), opts, parse(extra) if extra else None)
+        verify_plan(plan, parse(body), opts, parse(extra) if extra else None, inspect=args.plan_only)
         if args.open:
             attached = page.evaluate(
                 """([auth, recording, limit]) => {

@@ -69,12 +69,16 @@ python scripts/replay_render.py WORK/pov.mp4 --project WORK/edit --selection WOR
 
 ## 选择来源、视角和交付方式
 
+追溯某一拍时查 `plan.contactIndex` 或 `render.contactIndex`，按 `point`、`shot` 关联 `review`。用 `pointId`、`shotId` 找源记录。`origin=opening` 只在本地提示文件，不能拿拍号当共享文件下标。`clip` 从 1 开始，空值表示剪掉。`frame` 从 0 开始，用 `frame / fps` 定位成片秒数。未保留或没有对应输出帧时为 null，回查 `tMs` 原片时钟。
+
+在支持 `inspect` 的空页上，`--plan-only` 也能检查零帧筛选。读取 `plan.review`，按 `point`、`shot`（从 1 起，包括本地补示的发球）和 `tMs` 原片时钟定位。`retained` 表示该时段保留，未必有三维球路。`gap` 无拍号，时间可能为空。`reset`、`tooShort`、`outsideCut`、`filter` 先查发球替换、最少拍数、成片范围和筛选条件。`noFlight` 回查触拍、飞行、落点和剪口。`unknownEnd` 核对换边。`noView` 先找视点球员足迹，确实缺失可说明三维球场方案。勿擅改视角或降低证据门槛。零帧计划不得作为成片交付。核验成功后从 `render.review` 报告实际缺项。
+
 用户在已剪工程中要求生成 FPP，先读取当前工程、审批与逐拍证据。已说明人物或要保留的版式就沿用。只有结果确实不明时才问一句，例如“需要单独第一视角，还是上面放实拍、下面放第一视角？” 自行核对点序、身份和原片。模型可直接读取原片时优先原生视听，只为定位争议或校准时钟、空间补取帧。已验数据按版本复用。
 
 - **先查覆盖**。去掉命令里的 MP4 输出路径，加 `--plan-only`。读取 `pointNumbers`、`skipped`、`clips` 及 `coverage`。分别汇报总触球、有轨迹、缺视点、入选、仅时序和额外估计数。只渲染了几拍便说明是哪几拍，不得把它说成完整一场。缺失严重时先复核仍可恢复的证据，再用同参数带输出路径生成影片。
 - **只做交互**。在已授权本地浏览器使用 `--attach http://127.0.0.1:9222 --open`，不写输出路径。返回 `opened: true` 且 `rendered: false`，视点与选段交还用户。单独传 `--attach` 加输出路径则在该浏览器中渲染，分块读取并校验结果。出现多个同址页面、样例或已打开的工程时保留其状态，改用隔离浏览器。禁止修改下载管理器、接管未知会话或关闭用户标签页。
 - **对照交接**。交互复盘时，同一页面可直接沿用已校验的原片或计分成片。核对 `attachedSha256` 与本次选片一致。切换原片和成片必须重选，导出时再次验片。
-- **保留有击球时间但缺少三维证据的实拍**。请求保留时，对照布局加 `--cut full --retain-timing` 或 `--cut editor --retain-timing`。下方仅随时间显示已知事件、当拍站位与落点。分别报告 `coverage.selected` 三维击球数、`renderedTimingOnly` 仅有时序的击球数和 `timingClips` 全段使用时序图的片段数。无有效击球时间的空缺始终跳过。
+- **保留有击球时间但缺少三维证据的实拍**。请求保留时，对照布局加 `--retain-timing`，四种剪法均支持。`--cut highlights --actor viewer --stroke return` 只保留目标接发，精简剪法仍去掉重发与空等。下方仅随时间显示已知事件、当拍站位与落点。分别报告 `coverage.selected` 三维击球数、`renderedTimingOnly` 仅有时序的击球数和 `timingClips` 全段使用时序图的片段数。无有效击球时间的空缺始终跳过。
 - **选画面**。`pov` 为第一视角，`court` 为三维球场，`comparison` 和 `court-comparison` 在对应视角上方加实拍。工程模式自动找到已绑定原片；也可给 `--recording` 指定同字节文件。三维支持 `--orbit 0 -7.6 -2 24 15.5`，依次是目标横纵米数、方位角、仰角和半径米数。其余场景用前文的第一视角参数。
 - **保留剪辑及计分板**。在工程命令用新提示文件路径，加 `--layout comparison --cut editor --edited-video WORK/out/review.mp4`。脚本读取相邻的 `export.json` 和 `project-snapshot.json`，异地保存时另传 `--edit-receipt WORK/out/export.json`。也可于 `match-export` 时加 `--edited-video` 和 `--replay-cues`，以后从 `--analysis`、`--cues` 加 `--cut editor --recording WORK/out/review.mp4` 交付对照。仅接受经核验的成片、相同原片和工程快照、未改的裁剪方案。按原片时间重建动作，按成片时间取实拍与保留的声音。跳过静帧、未选区间、缺口与无可用视角的区间。非顺序合集或任意重编码无法建立映射，回到已核工程重新导出。两条时间线的片段均记入回执。
 - **验证交付**。浏览器编码完成后核对字节摘要。按实测格式在本地把全范围画布或 WebM 转为有限范围 BT.709 H.264，核对完整解码、尺寸、帧数、时长、音轨和最终摘要。看首尾及跳剪前后，重建标签不能遮挡实拍记分牌。视频链接与回执一起交付；未生成或未通过校验就明确说明，不以网页或 JSON 替代。

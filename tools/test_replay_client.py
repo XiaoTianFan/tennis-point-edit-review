@@ -23,6 +23,7 @@ from replay_render import (
     receipt,
     render_with_progress,
     trusted,
+    verify_index,
     verify_plan,
 )
 
@@ -259,6 +260,20 @@ class Client(unittest.TestCase):
         )
         plan = dict(frames=144, clips=[clip], coverage=cov, pointNumbers=[4])
         verify_plan(plan, data, opts)
+        row = dict(
+            point=4,
+            pointId=data["points"][3]["pointId"],
+            shot=1,
+            shotId=data["points"][3]["shots"][0]["shotId"],
+            tMs=14800,
+            clip=1,
+            frame=12,
+            origin="analysis",
+        )
+        verify_plan(dict(plan, contactIndex=[row]), data, opts)
+        for change in (dict(clip=True), dict(frame=11), dict(shotId="other"), dict(origin="opening")):
+            with self.assertRaisesRegex(ValueError, "Contact index"):
+                verify_plan(dict(plan, contactIndex=[dict(row, **change)]), data, opts)
         with self.assertRaisesRegex(ValueError, "coverage"):
             verify_plan(dict(plan, coverage=dict(cov, renderedTimingOnly=0)), data, opts)
         with self.assertRaisesRegex(ValueError, "supported flight"):
@@ -266,8 +281,37 @@ class Client(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Full point"):
             verify_plan(dict(plan, clips=[dict(clip, fromMs=14401)]), data, opts)
         self.args.cut = "highlights"
+        self.assertTrue(options(self.args, 4)["retainTiming"])
+        self.args.layout = "court"
         with self.assertRaisesRegex(ValueError, "Timing diagrams"):
             options(self.args, 4)
+
+    def test_contact_index_distinguishes_a_cut_a_short_tail_and_a_local_serve(self):
+        def source():
+            return [
+                dict(
+                    point=1,
+                    pointId="P",
+                    shot=i,
+                    shotId=s,
+                    tMs=t,
+                    clip=None,
+                    frame=None,
+                    origin="opening" if i == 1 else "analysis",
+                )
+                for i, (s, t) in enumerate([("P-serve", 10), ("P-1", 1020), ("P-2", 4999)], 1)
+            ]
+
+        clips = [dict(point=1, fromMs=1000, toMs=5000, firstFrame=0, frames=160)]
+        rows = source()
+        rows[1].update(clip=1, frame=1)
+        rows[2].update(clip=1)
+        verify_index(rows, source(), clips, 30, 0.75)
+        for i, change in [(0, dict(clip=1)), (1, dict(shot=1)), (1, dict(frame=True)), (2, dict(frame=159))]:
+            invalid = list(rows)
+            invalid[i] = dict(rows[i], **change)
+            with self.assertRaisesRegex(ValueError, "Contact index"):
+                verify_index(invalid, source(), clips, 30, 0.75)
 
     def test_plan_only_has_no_download_or_published_movie(self):
         self.args.plan_only = True
@@ -282,6 +326,77 @@ class Client(unittest.TestCase):
         self.args.projections = True
         with self.assertRaisesRegex(ValueError, "cues file"):
             deliver(self.args)
+
+    def test_inspection_explains_empty_view_and_never_validates_it_as_a_movie(self):
+        data = json.loads(self.body)
+        self.args.first = 4
+        opts = options(self.args, 4)
+        missing = dict(point=4, shot=1, tMs=14800, reason="noFlight", retained=False)
+        coverage = dict(
+            contacts=1,
+            tracks=0,
+            projected=0,
+            missingTrack=1,
+            missingView=0,
+            playable=0,
+            selected=0,
+            selectedProjections=0,
+            estimatedEyes=0,
+            renderedTimingOnly=0,
+        )
+        empty = dict(frames=0, clips=[], pointNumbers=[], coverage=coverage, review=[missing])
+        verify_plan(empty, data, opts, inspect=True)
+        with self.assertRaisesRegex(ValueError, "No clip"):
+            verify_plan(empty, data, opts)
+        for row in (
+            dict(missing, tMs=14801),
+            dict(missing, retained=True),
+            dict(missing, shot=2),
+            dict(missing, reason="noView"),
+            dict(missing, reason="other"),
+            dict(missing, reason="filter"),
+            dict(missing, source="irrelevant"),
+        ):
+            with self.assertRaisesRegex(ValueError, "[Cc]overage"):
+                verify_plan(dict(empty, review=[row]), data, opts, inspect=True)
+        for rows in ([], [missing, missing]):
+            with self.assertRaisesRegex(ValueError, "[Cc]overage"):
+                verify_plan(dict(empty, review=rows), data, opts, inspect=True)
+        gap = dict(point=2, shot=None, tMs=None, reason="gap", retained=False)
+        empty.update(coverage=dict(coverage, contacts=0, missingTrack=0), review=[gap])
+        opts.update(first=2, last=2)
+        verify_plan(empty, data, opts, inspect=True)
+        with self.assertRaisesRegex(ValueError, "coverage gap"):
+            verify_plan(dict(empty, review=[dict(gap, tMs=4800)]), data, opts, inspect=True)
+
+    def test_inspection_keeps_real_contact_indices_and_rejects_forged_retention(self):
+        data = json.loads(self.body)
+        opts = dict(options(self.args, 4), layout="comparison", cut="full", retainTiming=True)
+        clips = [
+            dict(point=1, fromMs=0, toMs=4800, firstFrame=0, frames=144),
+            dict(point=3, fromMs=9600, toMs=14400, firstFrame=144, frames=144),
+            dict(point=4, fromMs=14400, toMs=19200, firstFrame=288, frames=144, timing=True),
+        ]
+        coverage = dict(
+            contacts=7,
+            tracks=6,
+            projected=0,
+            missingTrack=1,
+            missingView=0,
+            playable=6,
+            selected=6,
+            selectedProjections=0,
+            estimatedEyes=0,
+            renderedTimingOnly=1,
+            timingClips=1,
+        )
+        gap = dict(point=2, shot=None, tMs=None, reason="gap", retained=False)
+        timed = dict(point=4, shot=1, tMs=14800, reason="noFlight", retained=True)
+        plan = dict(frames=432, clips=clips, pointNumbers=[1, 3, 4], coverage=coverage, review=[gap, timed])
+        verify_plan(plan, data, opts)
+        for rows in ([timed], [timed, gap], [gap, dict(timed, retained=False)]):
+            with self.assertRaisesRegex(ValueError, "[Cc]overage"):
+                verify_plan(dict(plan, review=rows), data, opts)
 
     def test_interactive_handoff_requires_attached_page_and_never_reports_render(self):
         self.args.open = True
