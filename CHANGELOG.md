@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026.12.24-v29.1
+
+- Start replay from an empty page. Check exact point spans and coverage before rendering. Hand off interactive review only when requested.
+- Distinguish optional WebMCP file selection, interactive handoff and verified delivery. Explain incompatible pages and timed-out jobs.
+- Inspect individual omissions by point, shot and source time. Validate timing-only coverage and support an empty diagnostic plan without starting an export.
+- Link replay shot numbers to stable source IDs, retained clips and verified output frames, including returns after a local opening serve.
+- Keep matched footage in compact and return reels on request, with event diagrams where the view or flight is missing.
+- Keep up to 64 original camera marks per eligible shot in the local cues. Draw only observations already reached on the recording clock.
+- Link an approved MP4 and its retained source intervals to local cues for comparisons that keep the user's trims and scoreboard.
+- Offer first person, 3D, synchronized comparisons and a return reel. Keep screened estimates optional and outside official measurements and results.
+- Preserve a directly reviewed live serve with unknown attempt number. Count only the endpoint proofs actually used.
+- Verify the saved bytes from an attached browser, normalize canvas video to limited-range BT.709 and test the full decode.
+
+## 2026.12.24-v29.0
+
+- Generate pre-point scorecards from the adopted ledger. Keep the chosen design and verify the score graphic before rendering.
+- Trim preparation, lets and superseded serves in a separate output plan. Preserve the last fault, verified reactions, original clocks and review history.
+- Convert supported PQ and HLG sources consistently to SDR, verify the full movie and report its digest.
+- Add optional local replay cues, denser flight samples, checked rebounds and a browser client for verified first-person or comparison delivery.
+
 ## 2026.12.22-v28.4
 
 - Open reviewed singles points locally in Tenmulate, then append new reviewed batches with predecessor and prefix checks.

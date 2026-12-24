@@ -1,15 +1,15 @@
 """CFR review media, canonical graphics and deterministic FFmpeg export."""
 import hashlib
 import json
-import math
 import re
 import subprocess
 import tempfile
 import time
 from fractions import Fraction
 from pathlib import Path
-from local_model import read, write, duration, overlay_range, validate, check_export_request
+from local_model import read, write, duration, validate, check_export_request
 from media_probe import identity, assess_timestamps
+from delivery import color_filter, tone_map, verify_movie, publish_movie, verify_sdr
 from source_binding import mapping, unchanged
 from working_media import working_size, within_budget
 
@@ -113,7 +113,7 @@ def direct_media(source, output=None, seek_copy=None):
             or v.get('codec_name') != 'h264' or v.get('pix_fmt') != 'yuv420p'
             or v.get('field_order') != 'progressive'
             or v.get('sample_aspect_ratio', '1:1') not in ('1:1', 'N/A')
-            or v.get('color_transfer') in ('smpte2084', 'arib-std-b67')
+            or tone_map(v) is not None
             or any('rotation' in d or 'displaymatrix' in d for d in v.get('side_data_list', []))
             or int(v.get('tags', {}).get('rotate', 0))):
         raise ValueError(message + 'square-pixel, unrotated, progressive SDR AVC up to 1080p')
@@ -171,8 +171,11 @@ def prepare_media(source, output, fps=None, width=None, start=0, length=None):
     if not 1 <= rate <= 240 or not 2 <= target_width <= 8192 or not 2 <= target_height <= 8192 or start < 0 or (length is not None and length <= 0):
         raise ValueError('Invalid media parameters')
     video = next(s for s in info['streams'] if s['codec_type'] == 'video')
-    if video.get('color_transfer') in ('smpte2084', 'arib-std-b67'):
-        raise ValueError('HDR source: establish and verify an SDR tone-map before creating this proxy')
+    transform = tone_map(video)
+    if transform:
+        filters = run(['ffmpeg', '-hide_banner', '-filters'])
+        if any(not re.search(r'\s'+name+r'\s', filters) for name in ('zscale', 'tonemap', 'sidedata')):
+            raise ValueError('Install FFmpeg with zscale, tonemap and sidedata for HDR to SDR conversion')
     output.parent.mkdir(parents=True, exist_ok=True)
     clock = mapping(info, start)
     from local_render import source_input, grid_filter
@@ -182,15 +185,15 @@ def prepare_media(source, output, fps=None, width=None, start=0, length=None):
     if length is not None:
         args += ['-t', length]
     args += ['-map', '0:v:0', '-map', '0:a:0?', '-vf',
-        f'{grid},scale={target_width}:{target_height}:force_original_aspect_ratio=decrease,pad={target_width}:{target_height}:(ow-iw)/2:(oh-ih)/2,setsar=1',
+        f'{grid},{color_filter(transform)}scale={target_width}:{target_height}:force_original_aspect_ratio=decrease,pad={target_width}:{target_height}:(ow-iw)/2:(oh-ih)/2,setsar=1',
         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p', '-g', str(round(float(rate))),
         '-c:a', 'aac']
     if settings['audio']:
         args += ['-af', f"atrim=start={float(Fraction(clock['originSeconds'])):.9f},asetpts=PTS-({clock['originSeconds']})/TB,aresample=async=1:first_pts=0",
                  '-ar', settings['audio']['sampleRate'], '-ac', settings['audio']['channels']]
-    # Preserve supported SDR color tags. HDR requires an explicitly verified tone map.
+    color = transform['output'] if transform else settings['color']
     for key, option in [('color_space', '-colorspace'), ('color_transfer', '-color_trc'), ('color_primaries', '-color_primaries'), ('color_range', '-color_range')]:
-        value = settings['color'].get(key)
+        value = color.get(key)
         if value and value not in ('unknown', 'unspecified'):
             args += [option, value]
     args += ['-movflags', '+faststart', output]
@@ -198,6 +201,8 @@ def prepare_media(source, output, fps=None, width=None, start=0, length=None):
     unchanged(fingerprint)
     checked = probe(output)
     stream = next(s for s in checked['streams'] if s['codec_type'] == 'video')
+    if transform:
+        verify_sdr(stream)
     result = {'path': str(output), 'frames': int(stream['nb_frames']), 'fps': str(rate),
         'width': stream['width'], 'height': stream['height'], 'audio': source_settings(checked)['audio'],
         'sourceSettings': settings, 'workingResolutionPolicy': 'max-1080p',
@@ -205,6 +210,8 @@ def prepare_media(source, output, fps=None, width=None, start=0, length=None):
         'originalPath': str(source), 'sourceStartSeconds': start, 'sourceProbe': info,
         'sourceIdentity': fingerprint, 'sourceMapping': clock,
         'timing': 'cfr-proxy', 'mapping': 'original PTS time = sourceMapping.originSeconds + frame / fps; resampled frames are not original frame numbers'}
+    if transform:
+        result['colorTransform'] = transform
     write(output.with_suffix('.media.json'), result)
     return result
 
@@ -220,8 +227,10 @@ def frame_image(asset, frame, fps, output):
     return output
 
 def render_graphics(project, directory):
+    from score_cards import check_cards
+    check_cards(project)
     directory = Path(directory)
-    entries = [{k: o[k] for k in ('id', 'component', 'props', 'placement', 'naturalHeight', 'outputLanguage') if k in o} for o in project.get('overlays', [])]
+    entries = [{k: o[k] for k in ('id', 'component', 'props', 'placement', 'naturalHeight', 'outputLanguage', 'scoreMode', 'view') if k in o} for o in project.get('overlays', [])]
     if not entries:
         return project
     request = {'canvas': {'width': project['width'], 'height': project['height']}, 'layout': 'fit', 'entries': entries, 'outputLanguage': project.get('outputLanguage', 'zh-CN')}
@@ -240,8 +249,12 @@ def render_graphics(project, directory):
         write(request_file, request)
         run(['node', HERE / 'render_overlays.cjs', request_file, out])
     result = read(manifest)
+    rendered = {r['id']: r for r in result['entries']}
     for o in project['overlays']:
         o['image'] = str(out / (o['id'] + '.png'))
+        if o['component'] == 'scoreboard':
+            entry = rendered[o['id']]
+            o['renderedScore'] = {'props': o.get('props', {}).copy(), 'pngSha256': entry['pngSha256']}
     project['graphicsManifest'] = str(manifest)
     return project
 
@@ -268,6 +281,10 @@ def export_settings(project, options=None):
     defaults = {**{k: project[k] for k in ('width', 'height', 'fps')}, **project.get('exportDefaults', {})}
     result = {k: options.get(k, defaults[k]) for k in ('width', 'height', 'fps')}
     result.update(scope=scope, clipIds=[c['id'] for c in clips])
+    if options.get('cut', 'edit') not in ('edit', 'play'):
+        raise ValueError('Choose edit or play')
+    if options.get('cut') == 'play':
+        result.update(cut='play', leadMs=options.get('leadMs', 850), tailMs=options.get('tailMs', 600))
     for key in ('width', 'height'):
         if type(result[key]) is not int or not 2 <= result[key] <= 8192 or result[key] % 2:
             raise ValueError('Use even output dimensions from 2 to 8192')
@@ -307,9 +324,8 @@ def export_settings(project, options=None):
 
 
 def export_video(project, directory, progress=lambda value: None, options=None, target=None, *,
-                 user_requested=False, compositor=None):
+                 user_requested=False, compositor=None, projection=None):
     from local_render import preflight, encode
-    import shutil
     validate(project)
     check_export_request(project, user_requested)
     settings = export_settings(project, options)
@@ -319,16 +335,17 @@ def export_video(project, directory, progress=lambda value: None, options=None, 
     directory = Path(directory).resolve()
     if directory.exists():
         raise ValueError('Use a new export directory')
-    selected = set(settings['clipIds'])
-    ranges, master_frame, timeline_frames = [], 0, 0
-    for clip in project['clips']:
-        n = duration(clip)
-        if clip['id'] in selected:
-            ranges.append(dict(clipId=clip['id'], masterStartFrame=master_frame, masterEndFrame=master_frame+n,
-                exportStartFrame=timeline_frames, exportEndFrame=timeline_frames+n))
-            timeline_frames += n
-        master_frame += n
-    render = {**project, 'clips': export_clips(project, settings['scope'], settings['clipIds'])}
+    if (settings.get('cut') == 'play') != bool(projection):
+        raise ValueError('Missing or unexpected play cut plan')
+    from play_cut import apply
+    render, ranges, timeline_frames, master_frame = apply(project, set(settings['clipIds']), projection)
+    if projection:
+        settings['sourceVideoBitrate'] = original_bitrate(render)
+        if settings['bitrate'] == 'source':
+            settings['videoBitrate'] = settings['sourceVideoBitrate']
+    from score_cards import check_cards, verify_graphics
+    score_count = check_cards(project, render['clips'])
+    verify_graphics(render)
     fingerprints = preflight(render)  # Before creating ANY export files; no proxy fallback.
     directory.mkdir(parents=True)
     write(directory / 'project-snapshot.json', project)
@@ -338,24 +355,21 @@ def export_video(project, directory, progress=lambda value: None, options=None, 
     report_progress(0)
     resources = encode(render, settings, final_path, fingerprints, report_progress, compositor=compositor)
     report_progress(99, 'finalizing')
-    result = probe(final_path)
-    video = next(s for s in result['streams'] if s['codec_type'] == 'video')
-    if int(video['nb_frames']) != resources['frames']:
-        raise ValueError('Export frame count mismatch')
-    # Exclusive destination creation prevents accidental replacement across filesystems.
-    try:
-        with target.open('xb') as dest, final_path.open('rb') as src:
-            shutil.copyfileobj(src, dest, 1024*1024)
-    except BaseException:
-        # Leave diagnostics in this fresh export directory; never remove an existing target.
-        raise
+    result = verify_movie(final_path, frames=resources['frames'], fps=settings['fps'],
+                          width=settings['width'], height=settings['height'],
+                          audio=settings['audio'] or dict(sampleRate=48000, channels=2))
+    file = publish_movie(final_path, target)
     report = {'state': 'complete', 'progressPercent': 100, 'stage': 'complete',
         'durationSeconds': float(Fraction(resources['frames']) / Fraction(settings['fps'])),
         'path': str(target), 'revision': project['revision'], 'frames': resources['frames'],
         'settings': settings, 'timelineFrames': timeline_frames, 'fullTimelineFrames': master_frame, 'ranges': ranges,
         'warnings': project.get('needsRebuild', []), 'userRequested': user_requested,
-        'sha256': identity(target)['sha256'], 'probe': result, 'render': resources,
+        **file, 'probe': result, 'render': resources, 'verifiedDecode': True, 'ledgerScorecards': score_count,
+        'colorTransforms': {a['id']: a['colorTransform'] for a in project['assets']
+                            if a['id'] in fingerprints and a.get('colorTransform')},
         'originals': list(fingerprints.values())}
+    if projection:
+        report['playCut'] = projection
     write(directory / 'export.json', report)
     final_path.unlink()  # Only the known duplicate created by this invocation.
     progress(report)

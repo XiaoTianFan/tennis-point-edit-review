@@ -84,6 +84,263 @@ class ReviewEvidence(unittest.TestCase):
         for k in ('feetM', 'opponentM', 'bounce', 'track'):
             self.assertIsNone(last['shots'][0][k])
 
+    def test_renderer_cues_keep_supported_rebound_separate_from_the_following_hit(self):
+        from replay_cues import encode as encode_cues
+        p,r = synthetic(count=4)
+        player = r['profiles']['B']
+        player['name'] = 'Private display name'
+        first = r['shots'][0]
+        first.update(footwork=[dict(kind='split', player='B', t=.55, xy=first['opponent'],
+                                   pixelError=1, timingError=.02)], movementEvidence='Private support note',
+                     responseMove=dict(player='B', state='waiting', action='starts', toward='left',
+                                       t=.62, timingError=.016, evidence='Private movement note'))
+        cues = {}
+        ids = Identities(p,r,'test')
+        data, report = compile_match(p,r,source_selection(p,r),self.clock,ids,None,cues=cues)
+        points = data['points']
+        a,b = points[0]['shots'][:2]
+        samples = a['track']['samples']
+        self.assertGreater(len(samples), 10)
+        self.assertLess(samples[-1][0], b['tMs'])
+        self.assertGreater(samples[-1][0], a['bounce']['tMs'])
+        self.assertEqual(sum(k[0] == a['bounce']['tMs'] for k in samples),1)
+        self.assertGreater(report['fittedRebounds'],0)
+        self.assertEqual(cues['hands'],dict(A='right', B='left'))
+        first, second = cues['points'][0]['shots'][:2]
+        self.assertEqual(first['response']['tMs'],620)
+        self.assertEqual(first['support'][0]['kind'],'split')
+        self.assertTrue(second['linked'])
+        packed = encode_cues(cues,data,sha(encode(data)))
+        self.assertNotIn(b'Private',packed)
+        self.assertNotIn(b'player-river',packed)
+        self.assertNotIn('hands',data)
+        self.assertEqual(parse(packed)['sha256'],sha(encode(data)))
+
+    def test_unknown_attempt_only_in_local_file_before_a_reviewed_return(self):
+        p, r = synthetic(count=4)
+        serve, reply = r['shots'][:2]
+        serve['attempt'] = None
+
+        def build():
+            cues = {}
+            ids = Identities(p, r, 'test')
+            data, report = compile_match(p, r, source_selection(p, r), self.clock, ids, None, cues=cues)
+            return data, report, ids.state(), cues['points'][0]
+
+        data, report, issued, row = build()
+        self.assertEqual(data['points'][0]['coverage'], 'partial')
+        self.assertEqual(data['points'][0]['shots'][0]['stroke'], reply['stroke'])
+        self.assertEqual(report['localServeAttemptsUnknown'], 1)
+        self.assertEqual(report['tracks'], 11)
+        opening = row['opening']
+        self.assertIsNone(opening['shot']['attempt'])
+        self.assertEqual(opening['shot']['shotId'], data['points'][0]['pointId'] + '-serve')
+        self.assertLess(opening['shot']['track']['samples'][-1][0], round(reply['t'] * 1000))
+        self.assertFalse(row['shots'][0]['linked'])
+        serve['confidence'] = 'low'
+        other, _, again, withheld = build()
+        self.assertNotIn('opening', withheld)
+        self.assertEqual(encode(data), encode(other))
+        self.assertEqual(issued, again)
+        serve['confidence'] = 'high'
+        reply.pop('replyTo')
+        self.assertNotIn('opening', build()[-1])
+
+    def test_unknown_attempt_with_mapped_bounce_can_survive_as_timing_only(self):
+        from replay_cues import encode as encode_cues
+
+        p, r = synthetic(count=4)
+        serve, reply = r['shots'][:2]
+        serve.update(attempt=None, fit=False)
+
+        def build():
+            cues = {}
+            ids = Identities(p, r, 'test')
+            data, report = compile_match(p, r, source_selection(p, r), self.clock, ids, None, cues=cues)
+            return data, report, ids.state(), cues
+
+        data, report, issued, cues = build()
+        self.assertEqual(report['contacts'], 11)
+        self.assertEqual(report['localServeAttemptsUnknown'], 1)
+        self.assertEqual(report['timingOnlyOpenings'], 1)
+        self.assertEqual(report['timingOnly'], 1)
+        opening = cues['points'][0]['opening']
+        self.assertTrue(opening['timingOnly'])
+        self.assertIsNone(opening['shot']['attempt'])
+        self.assertIsNone(opening['shot']['track'])
+        self.assertNotIn('projection', opening['cue'])
+        self.assertLess(opening['shot']['bounce']['tMs'], data['points'][0]['shots'][0]['tMs'])
+        self.assertLess(opening['cue']['imageMarks']['marks'][-1][0], opening['shot']['bounce']['tMs'])
+        full = encode_cues(cues, data, sha(encode(data)))
+        expected = 1 + sum('imageMarks' in s for p in cues['points'] for s in p['shots'])
+        self.assertGreater(expected, 1)
+        self.assertEqual(report['imageMarkShots'], expected)
+        with patch('replay_cues.LIMIT', len(full) - 1):
+            small = encode_cues(cues, data, sha(encode(data)), report)
+        self.assertNotIn(b'imageMarks', small)
+        self.assertTrue(parse(small)['points'][0]['opening']['timingOnly'])
+        self.assertEqual(report['omittedImageMarkShots'], expected)
+        self.assertEqual(report['imageMarkShots'], 0)
+        self.assertIn('imageMarks', opening['cue'])
+        serve['confidence'] = 'low'
+        other, _, again, withheld = build()
+        self.assertNotIn('opening', withheld['points'][0])
+        self.assertEqual(issued, again)
+        self.assertEqual(encode(data), encode(other))
+        serve['confidence'] = 'high'
+        reply['confidence'] = 'low'
+        self.assertNotIn('opening', build()[-1]['points'][0])
+
+    def test_image_marks_do_not_displace_the_matched_cues_at_the_size_limit(self):
+        from unittest.mock import patch
+        from replay_cues import encode as encode_cues
+        data = dict(analysisId='example', revision=1)
+        dots = dict(width=320, height=180, marks=[[100, 10, 10], [200, 35, 25]])
+        cues = dict(points=[dict(shots=[dict(shotId='P1-1', imageMarks=dots)])])
+        receipt = dict(imageMarkShots=1, omittedImageMarkShots=2)
+        full = encode_cues(cues, data, 'a'*64)
+        with patch('replay_cues.LIMIT', len(full)-1):
+            smaller = encode_cues(cues, data, 'a'*64, receipt)
+        self.assertNotIn(b'imageMarks', smaller)
+        self.assertEqual(parse(smaller)['points'][0]['shots'][0], dict(shotId='P1-1'))
+        self.assertEqual(receipt, dict(imageMarkShots=0, omittedImageMarkShots=3))
+        self.assertEqual(full, encode_cues(cues, data, 'a'*64))
+        with patch('replay_cues.LIMIT', len(smaller)-1), self.assertRaisesRegex(ValueError, '8 MiB'):
+            encode_cues(cues, data, 'a'*64)
+
+    def test_height_bounds_follow_local_timing_and_survive_without_a_flight(self):
+        from replay_cues import encode as encode_cues, height_bands
+        from coach_record import validate, derive
+        p, r = synthetic(count=4)
+        s = r['shots'][1]
+        s['track'] = s['track'][6:]
+        cues = {}
+        data, report = compile_match(p, r, source_selection(p, r), self.clock, Identities(p, r, 'test'), None, cues=cues)
+        hit = data['points'][0]['shots'][1]
+        item = cues['points'][0]['shots'][1]
+        self.assertNotIn('heightBands', hit)
+        self.assertEqual(report['heightBandShots'], 1)
+        self.assertIsNone(hit['track'])
+        row = derive(r, validate(r, p))[s['id']]
+        bounds = item['heightBands']
+        self.assertEqual(bounds['contactCm'], [76, 131])
+        self.assertEqual(bounds['clearanceCm'], [43, 99])
+        t = s['t'] + row['netInterval']['window'][1]
+        support = [v[0] for v in s['track'] if v[0] >= t][:2]
+        self.assertGreater(bounds['visibleFromMs'], self.clock.event(support[-1], True))
+        self.assertLess(bounds['visibleFromMs'], hit['bounce']['tMs'])
+        def get(d, shot=s, end=2910):
+            return height_bands(shot, hit, d, self.clock, end)
+        contact = dict(contactCm=[76,131], clearanceCm=None, visibleFromMs=None)
+        self.assertEqual(get(row, end=2010), contact)
+        self.assertEqual(get(row, dict(s, track=s['track'][:3])), contact)
+        self.assertEqual(get({k:v for k,v in row.items() if k != 'netInterval'}), contact)
+        self.assertIsNone(get({k:v for k,v in row.items() if k != 'impactInterval'})['contactCm'])
+        for delta in (dict(clock='edit'), dict(clockEvidence=''), dict(netTouch='possibleCord'),
+                      dict(fit=False), dict(gap=True), dict(status='draft'), dict(confidence='low')):
+            self.assertIsNone(get(row, dict(s, **delta)))
+        for reason in ('contact', 'conflict', 'residual', 'interrupted'):
+            self.assertIsNone(get(dict(row, flight=dict(reason=reason))))
+        small = dict(points=[dict(shots=[dict(shotId='s')])])
+        room = len(encode_cues(small, data, 'b'*64))
+        small['points'][0]['shots'][0].update(heightBands=bounds, imageMarks=item['imageMarks'])
+        with patch('replay_cues.LIMIT', room):
+            retry = encode_cues(small, data, 'b'*64, report)
+        self.assertNotIn(b'heightBands', retry)
+        self.assertNotIn(b'imageMarks', retry)
+        self.assertEqual(report['heightBandShots'], 0)
+        self.assertEqual(report['omittedHeightBandShots'], 1)
+        self.assertIn('heightBands', small['points'][0]['shots'][0])
+
+    def test_contact_anchored_projection_checks_independent_net_and_height_evidence(self):
+        from coach_record import validate, derive
+        from replay_projection import local_projection
+        p,r = synthetic(count=4)
+        shot = r['shots'][1]
+        shot['track'] = shot['track'][6:]
+        maps = validate(r,p)
+        d = derive(r,maps)[shot['id']]
+        hit = dict(track=None, feetM=[0,11], opponentM=[0,-11])
+        def preview(row, s=shot):
+            return local_projection(s, row, hit, r['views'][0], maps['source'], self.clock)
+        arc = preview(d)['arc']
+        self.assertEqual(arc['observations'], len(shot['track']))
+        self.assertEqual(arc['samples'][0][0], 1470)
+        self.assertEqual(arc['samples'][-1][0], 2440)
+        self.assertLess(arc['heldPx'], 1)
+        self.assertIsNone(preview(dict(d, impactInterval=[2, 2.5])))
+        self.assertIsNone(preview(dict(d, netInterval=dict(d['netInterval'], margin=[2,3]))))
+        self.assertIsNone(preview(dict(d, netInterval=dict(d['netInterval'], window=[.2,.25]))))
+        noisy = copy.deepcopy(shot)
+        noisy['track'][1][2] += 80
+        self.assertIsNone(preview(d, noisy))
+        self.assertEqual(d['flight']['reason'], 'span')
+
+    def test_conditional_drawing_never_becomes_a_measured_track(self):
+        p, r = synthetic(count=4)
+        shot = r['shots'][1]
+        shot['track'] = shot['track'][6:]
+        cues = {}
+        data, report = compile_match(p, r, source_selection(p, r), self.clock, Identities(p, r, 'test'), None, cues=cues)
+        hit = data['points'][0]['shots'][1]
+        self.assertIsNone(hit['track'])
+        self.assertNotIn('projection', hit)
+        self.assertNotIn('imageMarks', hit)
+        dots = cues['points'][0]['shots'][1]['imageMarks']
+        self.assertEqual(dots['marks'][0], [hit['tMs'], *(round(x, 2) for x in shot['contactPx'])])
+        self.assertLess(dots['marks'][-1][0], hit['bounce']['tMs'])
+        self.assertEqual(dots['width'], p['assets'][0]['width'])
+        first = data['points'][0]['shots'][0]
+        self.assertIsNotNone(first['track'])
+        marks = cues['points'][0]['shots'][0]['imageMarks']['marks']
+        self.assertEqual(marks[0][0], first['tMs'])
+        self.assertLess(marks[-1][0], first['bounce']['tMs'])
+        self.assertNotIn('imageMarks', first)
+        self.assertGreater(report['imageMarkShots'], 0)
+        self.assertGreater(report['previewArcs'], 0)
+        self.assertGreater(report['withheld.span'], 0)
+        arc = cues['points'][0]['shots'][1]['projection']['arc']
+        self.assertLess(arc['heldPx'], 1)
+        self.assertEqual(arc['observations'], len(shot['track']))
+        self.assertEqual(arc['samples'][0][0], hit['tMs'])
+        self.assertEqual(arc['samples'][-1][0], hit['bounce']['tMs'])
+        self.assertLess(arc['samples'][-1][3], .04)
+        self.assertNotIn('projection', cues['points'][0]['shots'][0])
+        # Never redraw a net interruption, failed camera, missing depth,
+        # stale clock or a strike with contradictory held-out evidence.
+        from coach_record import validate, derive
+        from replay_projection import local_projection
+        from replay_cues import image_marks
+        size = dots['width'], dots['height']
+        many = dict(shot, track=[[shot['t'] + i / 1000, 20, 40] for i in range(240)])
+        marks = image_marks(many, hit, size, self.clock, hit['tMs'] + 128)['marks']
+        self.assertEqual(len(marks), 64)
+        self.assertEqual(marks[-1][0], hit['tMs'] + 127)
+        self.assertEqual([x[0] for x in marks], sorted(set(x[0] for x in marks)))
+        for bad in (dict(confidence='low'), dict(clock='edit'), dict(gap=True),
+                    dict(track=[]), dict(clockEvidence=''), dict(status='draft')):
+            self.assertIsNone(image_marks(dict(shot, **bad), hit, size, self.clock, hit['tMs'] + 128))
+        maps = validate(r, p)
+        derived = derive(r, maps)[shot['id']]
+        cal, view = maps['source'], r['views'][0]
+        for changes in (dict(contactPx=[0, 0]), dict(track=shot['track'][:9]), dict(feet=None), dict(gap='cut'),
+                        dict(fit=False), dict(netTouch='cord'), dict(clock='edit'), dict(confidence='low')):
+            self.assertIsNone(local_projection(dict(shot, **changes), derived, hit, view, cal, self.clock))
+        self.assertIsNone(local_projection(shot, derived, hit, view, dict(cal, status='floor'), self.clock))
+        for reason in ('residual', 'conflict', 'interrupted', 'off', 'contact'):
+            self.assertIsNone(local_projection(shot, dict(derived, flight=dict(reason=reason)), hit, view, cal, self.clock))
+
+    def test_no_bridge_between_different_fits(self):
+        from collections import Counter
+        from replay_cues import extra_flight
+        shot = dict(result='in',track={'samples':[[400,0,0,.034]]})
+        following = dict(track={'samples':[[1000,1,5,1.5]]})
+        row = dict(rise=dict(stage='apex',path=[[.4,0,0,.034],[.6,.5,2,2],[1,1,6,1]]))
+        report = Counter()
+        extra_flight(shot,following,row,dict(clock='source',clockEvidence='observed'),self.clock,report)
+        self.assertEqual(len(shot['track']['samples']),1)
+        self.assertEqual(report['rejectedJoins'],1)
+
     def test_source_ledger_independent_of_duplicate_clips_holds_extras_and_replays(self):
         p, r = self.project, self.record
         p['clips'].reverse()
@@ -611,6 +868,67 @@ class RevisionTests(unittest.TestCase):
 
     def send(self, **options):
         return export(self.store, self.output, self.selection, self.kit, **options)
+
+    def test_bound_verified_edit_never_replaces_original_analysis_clock(self):
+        from local_media import export_video
+        folder = self.root / 'approved'
+        project = self.store.get()
+        result = export_video(project, folder, user_requested=True)
+        movie = Path(result['path'])
+        source = self.root / 'prior.json'
+        prior = self.send(replay_cues=source)
+        with self.assertRaisesRegex(ValueError, 'replay-cues'):
+            self.send(edited_video=movie)
+        local = self.root / 'linked.json'
+        linked = self.send(edited_video=movie, replay_cues=local)
+        self.assertTrue(linked['unchanged'])
+        self.assertEqual(linked['sha256'], prior['sha256'])
+        self.assertNotIn(str(self.root), local.read_text())
+        doc = parse(local.read_bytes())
+        cut = doc.pop('editor')
+        self.assertEqual(doc, parse(source.read_bytes()))
+        self.assertEqual(cut['sha256'], result['sha256'])
+        self.assertEqual(len(cut['clips']), 2)
+        self.assertEqual(cut['clips'][0]['inMs'], 0)
+        self.assertEqual(cut['clips'][0]['outMs'], cut['clips'][1]['inMs'])
+        self.assertEqual(cut['clips'][0]['inFrame'], 0)
+        self.assertEqual(cut['clips'][0]['outFrame'], cut['clips'][1]['inFrame'])
+        self.assertEqual(cut['clips'][1]['outFrame'], cut['frameClock']['frames'])
+        self.assertEqual(cut['frameClock']['frames'], result['frames'])
+        report = folder / 'export.json'
+        saved = parse(report.read_bytes())
+        for fields in [dict(revision=-1), dict(state='running'), dict(verifiedDecode=False),
+                       dict(ranges=[]), dict(sha256='f'*64), dict(originals=[])]:
+            report.write_text(json.dumps(dict(saved, **fields)))
+            with self.assertRaises(ValueError):
+                self.send(edited_video=movie, replay_cues=local)
+        report.write_text(json.dumps(saved))
+        # Moving the MP4 is safe. The submitted bytes, never a filename
+        # or a location stored inside the receipt, are authoritative.
+        copy_path = self.root / 'relocated.mp4'
+        copy_path.write_bytes(movie.read_bytes())
+        self.assertTrue(self.send(edited_video=copy_path, edit_receipt=report, replay_cues=local)['unchanged'])
+        with copy_path.open('r+b') as handle:
+            handle.write(b'wrong')
+        with self.assertRaisesRegex(ValueError, 'exact verified'):
+            self.send(edited_video=copy_path, edit_receipt=report, replay_cues=local)
+
+    def test_replay_cues_are_bound_local_and_not_published_in_follow(self):
+        follow = self.root/'follow'
+        local = self.root/'replay.json'
+        for bad in [self.selection,self.output/'cues.json',self.store.directory/'cues.json',follow/'cues.json']:
+            with self.assertRaises(ValueError):
+                self.send(replay_cues=bad,follow_dir=follow)
+        first = self.send(replay_cues=local,follow_dir=follow)
+        self.assertEqual(len(list(follow.iterdir())),1)
+        self.assertEqual(Path(first['followFile']).read_bytes(),Path(first['file']).read_bytes())
+        self.assertEqual(first['cuesSha256'],sha(local.read_bytes()))
+        self.assertEqual(parse(local.read_bytes())['sha256'],first['sha256'])
+        self.assertTrue(self.send(replay_cues=local,follow_dir=follow)['unchanged'])
+        local.write_bytes(b'{}')
+        with self.assertRaisesRegex(ValueError,'fresh replay cues'):
+            self.send(replay_cues=local)
+        self.assertEqual(local.read_bytes(),b'{}')
 
     def redraft(self, name):
         self.selection = self.root / name

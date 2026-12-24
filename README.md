@@ -99,9 +99,81 @@ reviewed study covers the entire point inventory.
 python "$coach" WORK/edit match-export WORK/series --selection WORK/selection.json --kit "$kit"
 ```
 
-In Match Replay select **Open JSON** and choose
+In Match Replay select **Upload JSON** and choose
 `WORK/series/r0000000001/analysis.json`. You can also drop it onto the page.
 Playback is local. No ratings account or video render is required.
+
+Browsers with WebMCP can discover `tenmulate_replay_status` and
+`tenmulate_prepare_replay` on the empty page. These tools stage a checked
+file dialog for interactive review. The client below imports files and
+delivers movies independently of browser tool support.
+
+### Deliver the movie
+
+For a requested first-person movie, use the local client with a reviewed
+selection. It requires a Tenmulate build with replay API v1. The client
+imports into an empty tab, checks the analysis identity, renders the selected
+points and fully decodes the saved MP4. The receipt records the points
+included and skipped. A sample cannot satisfy this request.
+
+For a local render, download the checked website build once. Keep it as a
+compressed file. The client checks its size and SHA-256 before opening the
+project. It serves the app from memory in a browser context with networking
+disabled. The receipt includes `engineSha256`. Reuse the archive offline.
+
+```sh
+python -m pip install "playwright>=1.61"
+python -m playwright install chromium
+curl -fL "https://courtside-replay-lab.vercel.app/engine/f870364b0bc5b4881c2adf167f53f03e3be2713cdb5d5284a33522640244ef61.tgz" -o WORK/tenmulate.tgz
+python skills/tennis-point-edit-review/scripts/replay_render.py WORK/pov.mp4 \
+  --project WORK/edit --selection WORK/selection.json --series WORK/replay-series \
+  --cues WORK/replay.json --kit "$kit" --viewer A --layout pov --engine WORK/tenmulate.tgz
+```
+
+For comparison use `--layout comparison`. A project can supply the bound
+original directly. With an existing analysis choose `--recording WORK/original.mp4`.
+For an approved editor movie, including the scorecards, add
+`--cut editor --edited-video WORK/out/review.mp4` to the project command.
+Keep the adjacent `export.json` and `project-snapshot.json` together. The
+client verifies the approved MP4, project, source and retained intervals.
+Use a fresh cues filename when adding the cut. Ordinary transcodes cannot
+substitute for either recording.
+
+| Goal | Options |
+| --- | --- |
+| Inspect coverage before encoding | Omit the MP4 output and add `--plan-only`. Read `plan.review` for each missing or filtered shot and its source time. Zero frames is a diagnostic result only. |
+| Seek a contact | Match the displayed point and shot in `plan.contactIndex` or `render.contactIndex`. Check `shotId` and `origin`. Divide the zero-based `frame` by `fps` to seek in the MP4. A null frame has no exact output tick. |
+| Open interactive review only | Omit the output and add `--open --attach http://127.0.0.1:9222` for an authorized local browser with one empty replay page. A verified comparison keeps the selected video in that visit. |
+| Monitor a long job | Browser stage, progress and available time estimates go to stderr about every 10 seconds. Check the final receipt on stdout after successful exit and save the MP4. |
+| Preserve footage with no usable 3D view | Add `--retain-timing` to a comparison. Combine with `--cut highlights --actor viewer --stroke return` to retain the selected returns with discrete timing diagrams. Count those separately from 3D shots. Gaps stay out. |
+| Keep one diagram for the whole cut | `--layout diagram` puts the verified video above recorded events. For the approved MP4, use `--cut editor`. No WebGL or projected flights. |
+| Select the view | `--layout pov`, `comparison`, `court` or `court-comparison`. Use `--orbit 0 -7.6 -2 24 15.5` in a court view. |
+| Compare B's returns | `--viewer B --cut highlights --actor viewer --stroke return --speed 0.75` |
+| Keep pauses | `--cut full`. Default `compact` trims waits and superseded attempts. |
+
+For interactive use, omit `--engine` and use a compatible official page
+or `--site http://127.0.0.1:4173/match-replay` for your trusted local build.
+If the live site lacks API v1, use the archive for unattended rendering.
+Use `--software-gl` on a trusted machine without hardware acceleration.
+Allow extra time for CPU rendering. New editor cues keep the exact approved
+frame ranges alongside source time. A full normal-speed comparison at the
+same frame rate keeps the approved pictures and continuous court audio
+when you select `--audio`.
+
+The optional `--replay-cues` file from `match-export` carries timing, hands,
+responses, movement and validated launch evidence. `--projections` explicitly
+enables screened, lower-confidence estimates when available. The renderer
+labels them and reports their counts. Keep local cues outside the analysis
+series, match attachments and follow folder. The shared JSON stays unchanged.
+For reviewed shots that lack a 3D flight, the optional file can also retain
+up to 64 observed ball positions in original image coordinates. The timing
+diagram shows them as dots as the recording plays. A break in tracking
+stays visible. Keep these screen coordinates out of speed and height estimates.
+Where the original calibration supports separate ranges for contact height
+or net clearance, the diagram can show them in cm without drawing a flight.
+Contact uses the centre of the ball. Clearance uses its lower edge. The latter
+appears after the last supporting observation near the net. These ranges
+describe sensitivity to the inputs. They cannot establish a line call.
 
 For long recordings, use a new series and add `--through 1 --follow-dir WORK/points`
 to the first export. Increase the count as more point slots are reviewed.
@@ -145,6 +217,14 @@ TENNIS_MATCH_KIT="$kit" python -B -m unittest tools.test_coach_exchange
 ```
 
 ## Full match editing
+
+Use `local_editor.py scorecards` with the current ledger revision and reviewed
+score input to build pre-point labels. The original edit stays available
+when using **Trim prep & failed attempts** or `render --play-only`. Review the
+source mapping with `--plan-only`. Tagged BT.2020 PQ and HLG inputs use the
+same tone map on the review copy and the final SDR output. An explicit request
+for the final version means delivering the verified movie. See the
+[editor workflow](skills/tennis-point-edit-review/references/local-editor.md).
 
 ![Scoreboard, serve speed and note templates with fictional data](docs/images/scoreboard.png)
 
@@ -193,7 +273,7 @@ explicit confirmation, including in continuous mode. The [cleanup workflow](skil
 preserves original media, the final video, statistics, the reopenable project and
 its dependencies, and all skill content; it verifies integrity and reports net freed space.
 
-The current skill is **2026.12.22-v28.4**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
+The current skill is **2026.12.24-v29.1**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
 
 The previous release combined the local endpoint/vision/review improvements with the cloud v27.0 serve-speed pipeline. The [integration record](docs/v27-integration.md) describes the retained behavior and validation boundaries.
 

@@ -238,7 +238,7 @@ def ground_error(h, pixel, sigma):
     return ground_shift(h, pixel, sigma)[0]
 
 
-def _solve(camera, samples, end, duration, sign, depth, sigma, dt, reverse=False):
+def _solve(camera, samples, end, duration, sign, depth, sigma, dt, reverse=False, *, fixed_clock=False):
     from scipy.optimize import least_squares
 
     # A reversed trace runs from the next strike to a known bounce.
@@ -260,12 +260,13 @@ def _solve(camera, samples, end, duration, sign, depth, sigma, dt, reverse=False
     initial = np.array([0, depth, 1.2, drag_prior, 9.81, 0, 0])
     low = np.array([-13, depth-1.2, .08, -.04 if reverse else .007, .5, -dt, -.008])
     high = np.array([13, depth+1.2, 4.2, -.007 if reverse else .04, 28, dt, .008])
-    # Pin both source times for the rebound. Its separate clock trials
-    # explore the two endpoint errors independently.
-    active = np.arange(7) != 5 if reverse else np.ones(7, dtype=bool)
+    # Rebounds and contact-anchored drawings vary timing in separate
+    # sensitivity trials. Keep the normal measurement fit unchanged.
+    pinned = reverse or fixed_clock
+    active = np.arange(7) != 5 if pinned else np.ones(7, dtype=bool)
 
     def expand(x):
-        if not reverse:
+        if not pinned:
             return x
         q = initial.copy()
         q[active] = x
@@ -273,7 +274,7 @@ def _solve(camera, samples, end, duration, sign, depth, sigma, dt, reverse=False
 
     fit = least_squares(lambda x: residual(expand(x)), initial[active], max_nfev=60,
                         bounds=(low[active], high[active]),
-                        jac=(lambda x: jacobian(expand(x))[:, active]) if reverse else jacobian,
+                        jac=(lambda x: jacobian(expand(x))[:, active]) if pinned else jacobian,
                         loss='soft_l1', f_scale=2, x_scale='jac')
     q = expand(fit.x)
     if (not fit.success or fit.active_mask[:3].any() or

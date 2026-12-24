@@ -10,6 +10,16 @@ const {prepare}=require('../skills/tennis-point-edit-review/scripts/render_overl
 const mf=require('../skills/tennis-point-edit-review/examples/ui-manifest.json');
 const canvas={width:1920,height:1080};
 
+test('scoreboard separates audited game labels from explicitly numeric tiebreaks',()=>{
+  const entry={id:'accepted',component:'scoreboard',props:{pointsA:'1',pointsB:'30'}};
+  assert.throws(()=>prepare(entry,mf,canvas),/Invalid scoreboard/);
+  const props={pointsA:'8',pointsB:'7',accent:'#83EE33'};
+  const result=prepare({...entry,props,scoreMode:'tiebreak'},mf,canvas);
+  assert.equal(result.props.pointsA,'8');
+  assert.equal(result.props.accent,props.accent);
+  assert.throws(()=>prepare({...entry,props:{pointsA:'AD',pointsB:'30'}},mf,canvas),/Invalid scoreboard/);
+});
+
 test('English adapters localize all defaults and retain explicit names and language overrides',()=>{
   for(const component of Object.keys(mf.components)) {
     const en=prepare({id:component,component},mf,canvas,undefined,'en');

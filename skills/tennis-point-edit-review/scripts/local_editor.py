@@ -229,8 +229,13 @@ def make_server(directory, port=0, library=None, also=()):
                     self.reply(job.copy())
                 elif route == '/api/export-settings':
                     query = parse_qs(urlparse(self.path).query)
-                    options = dict(scope=query.get('scope', ['full'])[0], clipIds=query.get('clipId', []))
-                    self.reply({**export_settings(p, options), 'directory': str(store.directory / 'exports')})
+                    options = dict(scope=query.get('scope', ['full'])[0], clipIds=query.get('clipId', []),
+                                   cut=query.get('cut', ['edit'])[0], leadMs=int(query.get('leadMs', ['850'])[0]))
+                    settings = export_settings(p, options)
+                    if settings.get('cut') == 'play':
+                        from play_cut import prepare
+                        settings['playCut'] = prepare(store, p, settings)
+                    self.reply({**settings, 'directory': str(store.directory / 'exports')})
                 elif route == '/api/export':
                     if job.get('state') != 'complete':
                         raise ValueError('No completed export')
@@ -340,6 +345,12 @@ def make_server(directory, port=0, library=None, also=()):
                     user_requested = data.get('userRequested', False)
                     check_export_request(p, user_requested)
                     options = export_settings(p, data.get('options'))
+                    extra = {}
+                    if options.get('cut') == 'play':
+                        from play_cut import prepare
+                        extra['projection'] = prepare(store, p, options)
+                        if extra['projection']['key'] != data['options'].get('planKey'):
+                            raise Conflict('Serve evidence changed. Refresh the export settings.')
                     destination = Path(data.get('directory') or store.directory / 'exports').expanduser()
                     if not destination.is_absolute():
                         raise ValueError('Use an absolute destination folder path')
@@ -354,7 +365,7 @@ def make_server(directory, port=0, library=None, also=()):
                         job.update(state='running', revision=p['revision'], progressPercent=0, stage='compositing', settings=options)
                     def export():
                         try:
-                            export_video(p, store.directory / 'exports' / f'r{p["revision"]}-{time.time_ns()}', lambda v: job.update(v), options, target, user_requested=user_requested)
+                            export_video(p, store.directory / 'exports' / f'r{p["revision"]}-{time.time_ns()}', lambda v: job.update(v), options, target, user_requested=user_requested, **extra)
                         except Exception as e:
                             job.update(state='failed', error=str(e))
                     threading.Thread(target=export, daemon=True).start()
@@ -394,10 +405,20 @@ def main():
                        help='Add a project to the editor and coaching selector. Repeat for more.')
     inspect = sub.add_parser('context'); inspect.add_argument('directory'); inspect.add_argument('--output')
     update = sub.add_parser('update'); update.add_argument('directory'); update.add_argument('plan'); update.add_argument('--expected-revision', type=int, required=True)
+    cards = sub.add_parser('scorecards', help='Rebuild pre-point graphics from the adopted score ledger')
+    cards.add_argument('directory'); cards.add_argument('ledger')
+    cards.add_argument('--expected-revision', type=int, required=True)
     bind = sub.add_parser('bind-sources', help='Accept current original bytes for an unambiguous legacy full-source grid')
     bind.add_argument('directory'); bind.add_argument('--expected-revision', type=int, required=True)
     bind.add_argument('--accept-current-originals', action='store_true', required=True)
     render = sub.add_parser('render'); render.add_argument('directory'); render.add_argument('output')
+    render.add_argument('--expected-revision', type=int, help='Stop if the open edit has changed')
+    render.add_argument('--play-only', action='store_true', help='Remove preparation and superseded serve attempts using reviewed contacts')
+    render.add_argument('--lead-ms', type=int, default=850)
+    render.add_argument('--tail-ms', type=int, default=600, help='Minimum time after verified dead ball when using --endpoints')
+    render.add_argument('--endpoints', type=Path, help='Verified endpoint audit for optional tail trimming')
+    render.add_argument('--plan-only', action='store_true', help='Check cuts and report timing without rendering')
+    render.add_argument('--plan-key', help='Require the same evidence as a prior play-cut preview')
     render.add_argument('--fps'); render.add_argument('--width', type=int); render.add_argument('--height', type=int); render.add_argument('--filename', default='edited.mp4')
     render.add_argument('--bitrate', default='quality', help='quality (CRF 18), source, or target video bits/s')
     render.add_argument('--scope', choices=('full', 'selected'), default='full')
@@ -459,6 +480,21 @@ def main():
         updated = copy.deepcopy(old)
         updated['assets'] = [bind_legacy(a) for a in old['assets']]
         result = store.commit(updated, args.expected_revision, {'type': 'owner-source-binding', 'historicalIdentityVerified': False})
+    elif args.command == 'scorecards':
+        from score_cards import build_cards
+        store = Store(args.directory)
+        current = store.get()
+        if current['revision'] != args.expected_revision:
+            raise Conflict('Reload before rebuilding scorecards')
+        updated = build_cards(current, read(args.ledger))
+        # Score rendering cannot confirm facts, clear unrelated reconciliation
+        # flags, or change the source selection, evidence and adopted answers.
+        updated.update(approval={}, undo=[], redo=[])
+        validate(updated, check_files=True)
+        render_graphics(updated, store.directory)
+        saved = store.commit(updated, args.expected_revision, {'type': 'scorecards'})
+        result = dict(revision=saved['revision'], points=len(saved['scoreProof']['before']),
+                      needsRebuild=saved.get('needsRebuild', []))
     elif args.command == 'update':
         store = Store(args.directory)
         old, updated = store.get(), read(args.plan)
@@ -473,7 +509,30 @@ def main():
     else:
         options = {k: getattr(args, k) for k in ('fps', 'width', 'height', 'filename', 'bitrate', 'scope') if getattr(args, k) is not None}
         options['clipIds'] = args.clip_id
-        result = export_video(Store(args.directory).get(), args.output, options=options, user_requested=args.user_requested)
+        store = Store(args.directory)
+        project = store.get()
+        if args.expected_revision is not None and project['revision'] != args.expected_revision:
+            raise Conflict('Reload before rendering the current edit')
+        if (args.endpoints or args.plan_key) and not args.play_only:
+            raise ValueError('Use --play-only for a play cut')
+        projection = None
+        if args.play_only:
+            from play_cut import prepare
+            options.update(cut='play', leadMs=args.lead_ms, tailMs=args.tail_ms)
+            projection = prepare(store, project, export_settings(project, options), endpoints=args.endpoints)
+            if args.plan_key and projection['key'] != args.plan_key:
+                raise Conflict('Review the updated play cut before rendering')
+        if args.plan_only:
+            from play_cut import apply
+            from score_cards import check_cards, verify_graphics
+            settings = export_settings(project, options)
+            view, ranges, frames, master = apply(project, set(settings['clipIds']), projection)
+            check_cards(project, view['clips'])
+            verify_graphics(view)
+            result = dict(revision=project['revision'], playCut=projection, ranges=ranges, timelineFrames=frames,
+                          fullTimelineFrames=master, settings=settings, needsRebuild=project.get('needsRebuild', []))
+        else:
+            result = export_video(project, args.output, options=options, user_requested=args.user_requested, projection=projection)
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 if __name__ == '__main__':

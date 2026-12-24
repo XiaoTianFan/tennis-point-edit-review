@@ -46,13 +46,35 @@ python scripts/local_editor.py serve ../../outputs/first --library ../../outputs
 
 ## 在 Tenmulate 复盘
 
+支持 WebMCP 的浏览器可在空页调用 `tenmulate_replay_status` 和 `tenmulate_prepare_replay`，按需准备本地文件对话框。预设导入还需核验文件。直接生成成片使用自动客户端，无需 WebMCP。
+
+先看 `--plan-only` 返回的 `plan.review`。每条列出第几分、第几拍、原片毫秒、缺项原因和是否保留该时段。被筛选排除、缺球路和缺视点分开处理。零帧计划只用于排查。
+
+用 `plan.contactIndex` 或 `render.contactIndex` 对照拍号与 `shotId`。本地补充的开场发球标为 `origin=opening`。用 `frame / fps` 在成片中定位，帧号从零算起。帧号为空时不要声称有精确对应帧。
+
+新剪辑的提示文件同时记录原片时间和成片帧区间。原速、同帧率且覆盖全部成片时，逐帧保留已审画面，选 `--audio` 可连续保留现场声。无硬件加速的受信设备可加 `--software-gl`，请预留软件渲染时间。
+
+想全程保持同一上下对照画面时，用 `--layout diagram`。上方为原片或已核精剪，下方为触球时序和可核位置。支持 `--cut editor`，无需 WebGL。
+
+三维轨迹缺失时，时序图可逐步显示原机位中已复核的二维球位。每拍最多 64 个点，遮挡区间不补画。屏幕像素不用于计算速度和过网高度。
+
+按[视频交付](skills/tennis-point-edit-review/references/match-exchange.md#生成第一视角视频)从已核工程直接生成成片。`replay_render.py` 从支持 v1 接口的空白复盘页导入本场分析，可选第一视角、三维球场，或在上方同步显示原片或已核剪辑版。只在用户主动选择时打开示例。交付前复核影片、分段、遗漏的触球及画面估计。
+
+本地自动交付可下载一次[固定版引擎](https://courtside-replay-lab.vercel.app/engine/f870364b0bc5b4881c2adf167f53f03e3be2713cdb5d5284a33522640244ef61.tgz)，原样保存并加 `--engine WORK/tenmulate.tgz`。客户端先核对大小和摘要，再从内存加载，在断网的隔离浏览器中渲染。无需解压或启动服务。交互复盘时去掉此项。
+
+用 `--plan-only` 先核对分段，用 `--open --attach` 在指定浏览器中交互复盘，两者都不生成视频。`--cut editor --edited-video WORK/out/review.mp4` 沿用已核剪口与计分板。`--cut highlights --actor viewer --stroke return` 制作接发合集。`--projections` 仅在明确启用后绘制额外估计，结果不进入统计。辅助数据留在本机，单打附件格式保持不变。
+
+对照复盘会把已验证的视频一并交给当前页面。若想保留缺少轨迹的实拍片段，在对照模式下加 `--retain-timing`。例如接发集锦用 `--cut highlights --actor viewer --stroke return`，下方按时展示击球、已知站位和落点。单列时序图与三维回放的覆盖量，跳过无时间证据的空缺。
+
 新版分析 JSON 上限为 32 MiB。对方使用旧版时，加上 `--max-mib 16` 导出兼容文件。
 
 用[单打分析导出](skills/tennis-point-edit-review/references/match-exchange.md)从已核的单源工程生成独立文件。在 [Match Replay](https://tenmulate.xiaotianfanx.com/match-replay) 打开 `analysis.json`，可从双方视角回看、换边和试打。缺分保留原位置，证据不足的球路留空。更正后可接续上一版，原片、工程、核分与批准状态不变。无需账号，导出过程不上传资料。另见[合成录像与双版本演示](README.md#export-a-reviewed-match-to-tenmulate)。
 
-在「打开 JSON」中可直接选文件。长片可用 `--through 1 --follow-dir WORK/points` 先发布第一分，随后增加累计位置数。浏览器支持时选择「跟随分析文件夹更新」，其他浏览器可逐版追加。更正已发布的分须重新打开。机位轻微移动时先独立手标，再用「自动核对场地」交叉验证。确认后可按需在导出时加 `--stabilize-view VIEW`。本地 GPU 跟踪只在[对比试跑](skills/tennis-point-edit-review/references/optional-vision.md)显示有收益且质量已核时继续。
+在「上传 JSON」中可直接选文件。长片可用 `--through 1 --follow-dir WORK/points` 先发布第一分，随后增加累计位置数。浏览器支持时选择「跟随分析文件夹更新」，其他浏览器可逐版追加。更正已发布的分须重新打开。机位轻微移动时先独立手标，再用「自动核对场地」交叉验证。确认后可按需在导出时加 `--stabilize-view VIEW`。本地 GPU 跟踪只在[对比试跑](skills/tennis-point-edit-review/references/optional-vision.md)显示有收益且质量已核时继续。
 
 ## 全场剪辑与计分
+
+`scorecards` 使用确认后的账本生成每分开始前的计分板，保留字体、颜色和布局。导出框可精简准备和重发，不改原剪辑和复核答案。明确标记的 PQ、HLG 可转换为 SDR。要求最终版时直接导出并核验视频。
 
 ![计分板、球速和说明的合成示例](docs/images/scoreboard.png)
 
@@ -101,7 +123,7 @@ python tools/validate.py
 npm run check:adapters
 ```
 
-工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.22-v28.4**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
+工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.24-v29.1**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
 
 上版合并本地端点检查、视觉证据与集成复核改进，以及云端v27.0发球估速流水线；保留范围和验证边界见[集成记录](docs/v27-integration.md)。
 

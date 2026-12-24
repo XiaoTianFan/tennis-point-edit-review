@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 from local_model import duration, overlay_range
 from source_binding import verify_original, unchanged
+from delivery import color_filter
 
 CHUNK_SECONDS = 10
 THREADS = 2
@@ -34,10 +35,9 @@ def preflight(project):
         path = str(Path(asset.get('originalPath', '')).resolve())
         expected = asset.get('sourceIdentity', {})
         key = (path, expected.get('sha256'), expected.get('size'))
-        if key not in paths:
-            paths[key] = verify_original(asset)
-        elif asset.get('sourceMapping', {}).get('schema') != 'original-pts-grid/v1':
-            raise ValueError('Unbound original mapping')
+        # Two windows into one recording can share the hash, never a clock
+        # origin or an unchecked color conversion.
+        paths[key] = verify_original(asset, fingerprint=paths.get(key))
         checked[asset['id']] = paths[key]
     for overlay in project.get('overlays', []):
         if overlay.get('view', 'both') != 'review' and overlay['clipId'] in {c['id'] for c in project['clips']}:
@@ -77,7 +77,8 @@ def video_command(project, settings, asset, clip, offset, count):
     cw, ch = (max(2, int(project[k]*factor)//2*2) for k in ('width','height'))
     # The preview canvas defines geometry, not the sampling resolution. Fit the
     # original directly at output size; never downsample to a small proxy canvas.
-    filters = [f'[0:v]{grid},trim=end_frame={count},setpts=N/({rate}*TB),'
+    color = color_filter(asset.get('colorTransform'))
+    filters = [f'[0:v]{grid},trim=end_frame={count},setpts=N/({rate}*TB),{color}'
                f'scale={cw}:{ch}:force_original_aspect_ratio=decrease:flags=lanczos:out_range=tv:out_color_matrix=bt709,'
                f'pad={cw}:{ch}:(ow-iw)/2:(oh-ih)/2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v0]']
     for i, overlay in enumerate(overlays):
@@ -202,6 +203,8 @@ def encode(project, settings, path, fingerprints, progress, *, compositor=None):
         video.width, video.height, video.pix_fmt = settings['width'], settings['height'], 'yuv420p'
         video.codec_context.thread_count = THREADS
         video.codec_context.time_base = 1/out_rate
+        video.codec_context.color_primaries = video.codec_context.color_trc = 1
+        video.codec_context.colorspace = video.codec_context.color_range = 1
         video.options = {'preset': 'veryfast', 'color_range': 'tv', 'colorspace': 'bt709',
                          'color_primaries': 'bt709', 'color_trc': 'bt709'}
         if settings['videoBitrate']: video.bit_rate = settings['videoBitrate']
