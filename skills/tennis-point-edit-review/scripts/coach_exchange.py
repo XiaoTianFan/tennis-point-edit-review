@@ -352,7 +352,12 @@ def compile_match(project, record, plan, clock, ids, match_ref, *, stabilize_vie
     check(report['contacts'] or any(p['winnerId'] for p in points), 'Review evidence before exporting')
     if cues is not None:
         from replay_cues import enrich
-        enrich(dict(record, shots=reviewed), selected, points, derived, ids, clock, report, cues, maps)
+        # Camera marks are the reviewed, unwarped image observations. The
+        # optional stabilized copy belongs only to the court reconstruction.
+        pixels = {s['id']: s for s in record['shots'] if s['status'] == 'reviewed'}
+        sizes = {a['id']: (a['width'], a['height']) for a in project['assets']}
+        enrich(dict(record, shots=reviewed), selected, points, derived, ids, clock, report, cues, maps,
+               pixels=pixels, sizes=sizes)
     surface = record['surface'] if record['surface'] in ('hard', 'grass', 'clay', 'other') else 'unknown'
     return dict(
         schema=SCHEMA,

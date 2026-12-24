@@ -145,6 +145,10 @@ responses, movement and validated launch evidence. `--projections` explicitly
 enables screened, lower-confidence estimates when available. The renderer
 labels them and reports their counts. Keep local cues outside the analysis
 series, match attachments and follow folder. The shared JSON stays unchanged.
+For reviewed shots that lack a 3D flight, the optional file can also retain
+up to 64 observed ball positions in original image coordinates. The timing
+diagram shows them as dots as the recording plays. A break in tracking
+stays visible. Keep these screen coordinates out of speed and height estimates.
 
 For long recordings, use a new series and add `--through 1 --follow-dir WORK/points`
 to the first export. Increase the count as more point slots are reviewed.

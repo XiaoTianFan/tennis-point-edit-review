@@ -192,7 +192,42 @@ def local_opening(point, cuts, reply, by_id, derived, ids, clock, report):
     return dict(shot=shot, cue=dict(cue, linked=False))
 
 
-def enrich(record, selected, points, derived, ids, clock, report, cues, maps):
+def image_marks(s, shot, size, clock, stop):
+    """Retain discrete image observations only. Never manufacture a court-space track."""
+    if (
+        shot["track"]
+        or s["status"] != "reviewed"
+        or s.get("clock") != "source"
+        or not s.get("clockEvidence")
+        or s.get("gap")
+        or s.get("confidence") not in ("medium", "high")
+        or not s.get("track")
+    ):
+        return None
+    width, height = size
+    if not (1 <= width <= 32768 and 1 <= height <= 32768):
+        return None
+    if s.get("bounce"):
+        stop = min(stop, clock.event(s["bounce"][0], True))
+    marks = []
+    if s.get("contactPx"):
+        marks.append([shot["tMs"], *(round(v, 2) for v in s["contactPx"])])
+    for t, x, y in s["track"]:
+        stamp = clock.event(t, True)
+        if stamp >= stop:
+            break
+        if stamp >= shot["tMs"] and (not marks or stamp > marks[-1][0]):
+            marks.append([stamp, round(x, 2), round(y, 2)])
+    if len(marks) < 2 or marks[-1][0] >= stop:
+        return None
+    # Bound dense manual or model tracks while retaining both ends. The
+    # selected dots stay on their own observation times even across gaps.
+    if len(marks) > 64:
+        marks = [marks[round(i * (len(marks) - 1) / 63)] for i in range(64)]
+    return dict(width=width, height=height, marks=marks)
+
+
+def enrich(record, selected, points, derived, ids, clock, report, cues, maps, *, pixels, sizes):
     """Use only reviewed shots actually present in this selection. No paths or notes."""
     from replay_projection import local_projection
 
@@ -207,6 +242,7 @@ def enrich(record, selected, points, derived, ids, clock, report, cues, maps):
                 source[issued["shotId"]] = s
     hands = {ids.player(p): record["profiles"].get(p, {}).get("hand", "unknown") for p in ids.people}
     cues.update(schema=SCHEMA, hands=hands, points=[])
+    mark_bytes = 0
     for (_, ranges), point in zip(selected, points):
         cuts = [[clock.boundary(a), clock.boundary(b)] for a, b in ranges]
         check(all(a < b for a, b in cuts), "Source cut too short for the replay clock")
@@ -232,6 +268,16 @@ def enrich(record, selected, points, derived, ids, clock, report, cues, maps):
             if not shot["track"]:
                 reason = row["flight"].get("reason") or "anchor"
                 report["withheld." + (reason if item["sourceClock"] else "clock")] += 1
+                size = sizes[views[s["viewId"]]["assetId"]]
+                image = image_marks(pixels[s["id"]], shot, size, clock, min(stop, window[1]))
+                if image:
+                    cost = len(json.dumps(image, separators=(",", ":"))) + 16
+                    if mark_bytes + cost <= LIMIT // 4:
+                        item["imageMarks"] = image
+                        mark_bytes += cost
+                        report["imageMarkShots"] += 1
+                    else:
+                        report["omittedImageMarkShots"] += 1
             projection = local_projection(s, row, shot, views[s["viewId"]], maps[s["viewId"]], clock)
             if projection and point["nearId"]:
                 item["projection"] = projection
@@ -258,8 +304,26 @@ def enrich(record, selected, points, derived, ids, clock, report, cues, maps):
         cues["points"].append(entry)
 
 
-def encode(cues, data, checksum):
+def encode(cues, data, checksum, report=None):
     cue_data = dict(cues, sha256=checksum, analysisId=data["analysisId"], revision=data["revision"])
     body = (json.dumps(cue_data, allow_nan=False, separators=(",", ":")) + "\n").encode()
+    if len(body) > LIMIT:
+        # Do not let an optional plot displace a cut, clock, or camera cue.
+        points = []
+        dropped = 0
+        for point in cues["points"]:
+            shots = []
+            for cue in point["shots"]:
+                if "imageMarks" in cue:
+                    dropped += 1
+                    cue = {k: v for k, v in cue.items() if k != "imageMarks"}
+                shots.append(cue)
+            points.append(dict(point, shots=shots))
+        if dropped:
+            cue_data["points"] = points
+            body = (json.dumps(cue_data, allow_nan=False, separators=(",", ":")) + "\n").encode()
+            if report is not None:
+                report["imageMarkShots"] = 0
+                report["omittedImageMarkShots"] = report.get("omittedImageMarkShots", 0) + dropped
     check(len(body) <= LIMIT, "Replay cues exceed 8 MiB. Review a shorter selection or omit optional cues.")
     return body

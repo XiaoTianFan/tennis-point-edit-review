@@ -6,6 +6,7 @@
 - Inspect individual omissions by point, shot and source time. Validate timing-only coverage and support an empty diagnostic plan without starting an export.
 - Link replay shot numbers to stable source IDs, retained clips and verified output frames, including returns after a local opening serve.
 - Keep matched footage in compact and return reels on request, with event diagrams where the view or flight is missing.
+- Keep up to 64 original camera marks per eligible shot in the local cues. Draw only observations already reached on the recording clock.
 - Link an approved MP4 and its retained source intervals to local cues for comparisons that keep the user's trims and scoreboard.
 - Offer first person, 3D, synchronized comparisons and a return reel. Keep screened estimates optional and outside official measurements and results.
 - Preserve a directly reviewed live serve with unknown attempt number. Count only the endpoint proofs actually used.

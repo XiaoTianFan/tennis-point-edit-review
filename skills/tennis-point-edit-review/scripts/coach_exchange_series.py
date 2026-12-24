@@ -363,7 +363,7 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
             from replay_edit import verified_cut
             cues['editor'], movie, proofs = verified_cut(project, coach_revision, plan, clock, edited_video, edit_receipt)
             report['editorIntervals'] = len(cues['editor']['clips'])
-        cues_bytes = encode_cues(cues, data, checksum)
+        cues_bytes = encode_cues(cues, data, checksum, report)
         check(not replay_cues.exists() or read_bytes(replay_cues) == cues_bytes,
               'Choose a fresh replay cues path for the new evidence')
     revision = data['revision']

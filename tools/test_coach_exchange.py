@@ -146,6 +146,23 @@ class ReviewEvidence(unittest.TestCase):
         reply.pop('replyTo')
         self.assertNotIn('opening', build()[-1])
 
+    def test_image_marks_do_not_displace_the_matched_cues_at_the_size_limit(self):
+        from unittest.mock import patch
+        from replay_cues import encode as encode_cues
+        data = dict(analysisId='example', revision=1)
+        dots = dict(width=320, height=180, marks=[[100, 10, 10], [200, 35, 25]])
+        cues = dict(points=[dict(shots=[dict(shotId='P1-1', imageMarks=dots)])])
+        receipt = dict(imageMarkShots=1, omittedImageMarkShots=2)
+        full = encode_cues(cues, data, 'a'*64)
+        with patch('replay_cues.LIMIT', len(full)-1):
+            smaller = encode_cues(cues, data, 'a'*64, receipt)
+        self.assertNotIn(b'imageMarks', smaller)
+        self.assertEqual(parse(smaller)['points'][0]['shots'][0], dict(shotId='P1-1'))
+        self.assertEqual(receipt, dict(imageMarkShots=0, omittedImageMarkShots=3))
+        self.assertEqual(full, encode_cues(cues, data, 'a'*64))
+        with patch('replay_cues.LIMIT', len(smaller)-1), self.assertRaisesRegex(ValueError, '8 MiB'):
+            encode_cues(cues, data, 'a'*64)
+
     def test_conditional_drawing_never_becomes_a_measured_track(self):
         p, r = synthetic(count=4)
         shot = r['shots'][1]
@@ -155,6 +172,13 @@ class ReviewEvidence(unittest.TestCase):
         hit = data['points'][0]['shots'][1]
         self.assertIsNone(hit['track'])
         self.assertNotIn('projection', hit)
+        self.assertNotIn('imageMarks', hit)
+        dots = cues['points'][0]['shots'][1]['imageMarks']
+        self.assertEqual(dots['marks'][0], [hit['tMs'], *(round(x, 2) for x in shot['contactPx'])])
+        self.assertLess(dots['marks'][-1][0], hit['bounce']['tMs'])
+        self.assertEqual(dots['width'], p['assets'][0]['width'])
+        self.assertNotIn('imageMarks', cues['points'][0]['shots'][0])
+        self.assertGreater(report['imageMarkShots'], 0)
         self.assertGreater(report['previewArcs'], 0)
         self.assertGreater(report['withheld.span'], 0)
         arc = cues['points'][0]['shots'][1]['projection']['arc']
@@ -168,6 +192,16 @@ class ReviewEvidence(unittest.TestCase):
         # stale clock or a strike with contradictory held-out evidence.
         from coach_record import validate, derive
         from replay_projection import local_projection
+        from replay_cues import image_marks
+        size = dots['width'], dots['height']
+        many = dict(shot, track=[[shot['t'] + i / 1000, 20, 40] for i in range(240)])
+        marks = image_marks(many, hit, size, self.clock, hit['tMs'] + 128)['marks']
+        self.assertEqual(len(marks), 64)
+        self.assertEqual(marks[-1][0], hit['tMs'] + 127)
+        self.assertEqual([x[0] for x in marks], sorted(set(x[0] for x in marks)))
+        for bad in (dict(confidence='low'), dict(clock='edit'), dict(gap=True),
+                    dict(track=[]), dict(clockEvidence=''), dict(status='draft')):
+            self.assertIsNone(image_marks(dict(shot, **bad), hit, size, self.clock, hit['tMs'] + 128))
         maps = validate(r, p)
         derived = derive(r, maps)[shot['id']]
         cal, view = maps['source'], r['views'][0]
