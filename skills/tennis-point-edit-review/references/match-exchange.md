@@ -67,6 +67,8 @@ python scripts/replay_render.py WORK/pov.mp4 --project WORK/edit --selection WOR
 - 已有导出可用 `--analysis WORK/replay-series/r0000000001/analysis.json` 替换 `--project`、`--selection`、`--series`，用 `--sha256` 或同名 `.sha256` 核对。`--cues` 可选，另有摘要可加 `--cues-sha256`。如需更正，使用当前版的 `--previous` 和新提示文件路径。
 - `--first 1 --last 4` 以 1 为首分，含两端，不给范围则全选。`--cut full` 保留已选原片区间，默认 `compact` 精简等待和已被替代的发球，`--cut highlights --actor viewer --stroke return` 选择接发特写。`--min-shots` 限制最短回合。前后留白 `--lead-ms`、`--tail-ms`，`--speed` 0.25 至 2 倍。`--eye-height`、`--setback` 单位米，`--fov` 水平角度，0 自适应，`--tracking` 0 至 1。只把机位高度当作视角参数，不用它推定真实身高。短回合优先按触球、弹地和实际终点检查，缺乏轨迹时报告缺口。
 
+网页缺少复盘接口时不传文件、不打开样例，改用兼容本地版本。浏览器核验或渲染超时也不算交付。先检查磁盘空间及进度，用 `--first` 和 `--last` 试跑短区间，再用足够的 `--timeout` 秒数重跑原定范围。不要把试片当作全片。
+
 ## 选择来源、视角和交付方式
 
 追溯某一拍时查 `plan.contactIndex` 或 `render.contactIndex`，按 `point`、`shot` 关联 `review`。用 `pointId`、`shotId` 找源记录。`origin=opening` 只在本地提示文件，不能拿拍号当共享文件下标。`clip` 从 1 开始，空值表示剪掉。`frame` 从 0 开始，用 `frame / fps` 定位成片秒数。未保留或没有对应输出帧时为 null，回查 `tMs` 原片时钟。

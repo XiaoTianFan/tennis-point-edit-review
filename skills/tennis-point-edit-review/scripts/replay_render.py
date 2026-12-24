@@ -549,13 +549,19 @@ def progress(phase, **values):
     print(json.dumps(dict(status="running", phase=phase, **values)), file=sys.stderr, flush=True)
 
 
-def render_with_progress(page, auth, recording, timeout):
-    """Observe this render in place, with no globals or callbacks on a shared tab."""
+def render_with_progress(page, auth, recording, timeout, *, handoff=False):
+    """Observe a render or file verification without leaving globals on a shared tab."""
     job = page.evaluate_handle(
-        """([auth, recording, limit]) => {
+        """([auth, recording, limit, handoff]) => {
           const api = window.tenmulateReplay;
-          const timer = setTimeout(() => api.cancel(auth), limit);
-          const result = api.render(auth, recording).finally(() => clearTimeout(timer));
+          let expired = false;
+          const timer = setTimeout(() => {
+            expired = true;
+            // A user closing the match may already have discarded this session.
+            try { api.cancel(auth); } catch { /* Do not address another session. */ }
+          }, limit);
+          const operation = handoff ? api.open(auth, recording) : api.render(auth, recording);
+          const result = operation.finally(() => clearTimeout(timer));
           // Handle rejection immediately, then rethrow the original browser
           // exception only when the client requests the result.
           let settled = false, wake;
@@ -566,17 +572,25 @@ def render_with_progress(page, auth, recording, timeout):
               const id = setTimeout(() => { wake = undefined; resolve(); }, 10000);
               wake = () => { clearTimeout(id); resolve(); };
             });
-            return settled ? null : api.status().progress ?? {};
+            if (settled) return expired ? {expired: true} : null;
+            return api.status().progress ?? {};
           };
           return { result, poll };
         }""",
-        [auth, recording, timeout * 1000],
+        [auth, recording, timeout * 1000, handoff],
     )
     try:
         while True:
             update = job.evaluate("job => job.poll()")
             if update is None:
                 return job.evaluate_handle("job => job.result")
+            if update.get("expired") is True:
+                step = "Comparison verification" if handoff else "Replay rendering"
+                raise ValueError(
+                    f"{step} timed out after {timeout} s. No MP4 was delivered. "
+                    "Check available disk space and retry with a longer --timeout, "
+                    "or use --first and --last for a shorter test."
+                )
             phase = update.get("phase")
             value = update.get("fraction")
             # Only known, non-sensitive fields cross into the local job log.
@@ -595,8 +609,17 @@ def render_with_progress(page, auth, recording, timeout):
 
 
 def run_page(page, args, analysis, expected, temp):
-    page.wait_for_function("window.tenmulateReplay?.version === 1", timeout=30000)
     check(trusted(page.url) == trusted(args.site), "Unexpected replay page or redirect")
+    try:
+        page.wait_for_function("window.tenmulateReplay?.version === 1", timeout=30000)
+    except Exception as exc:
+        if type(exc).__name__ != "TimeoutError":
+            raise
+        raise ValueError(
+            "This page did not expose the Tenmulate replay API v1. No files were sent. "
+            "Use a compatible local build on --site. A sample page cannot deliver your match."
+        ) from exc
+    check(trusted(page.url) == trusted(args.site), "Replay page changed before import")
     check(
         page.evaluate("window.tenmulateReplay.status().state") == "empty",
         "Use the empty match page. Close the previous match or choose an isolated browser.",
@@ -665,14 +688,13 @@ def run_page(page, args, analysis, expected, temp):
         )
         verify_plan(plan, parse(body), opts, parse(extra) if extra else None, inspect=args.plan_only)
         if args.open:
-            attached = page.evaluate(
-                """([auth, recording, limit]) => {
-                  const api = window.tenmulateReplay;
-                  const timer = setTimeout(() => api.cancel(auth), limit);
-                  return api.open(auth, recording).finally(() => clearTimeout(timer));
-                }""",
-                [auth, file_handle(page, args.recording), args.timeout * 1000],
+            review = render_with_progress(
+                page, auth, file_handle(page, args.recording), args.timeout, handoff=True
             )
+            try:
+                attached = review.json_value()
+            finally:
+                review.dispose()
             auth = None  # The page now belongs to the person reviewing the match.
             recording_digest = plan.get("editorSha256") or expected["recordingSha256"]
             receipt(
@@ -992,7 +1014,7 @@ def parser():
     p.add_argument(
         "--software-gl", action="store_true", help="Use software WebGL in an isolated testing browser"
     )
-    p.add_argument("--timeout", type=int, default=7200, help="Render timeout in seconds")
+    p.add_argument("--timeout", type=int, default=7200, help="Browser render or handoff limit in seconds (1–86400)")
     return p
 
 

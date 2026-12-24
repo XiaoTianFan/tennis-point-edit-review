@@ -22,6 +22,7 @@ from replay_render import (
     portable_movie,
     receipt,
     render_with_progress,
+    run_page,
     trusted,
     verify_index,
     verify_plan,
@@ -82,6 +83,25 @@ class Client(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "interrupted"):
             render_with_progress(page, {}, None, 30)
         self.assertEqual(job.dispose.call_count, 2)
+
+    def test_incompatible_site_and_expired_jobs_cannot_publish_a_result(self):
+        from unittest.mock import Mock
+
+        page = Mock(url=SITE)
+        page.wait_for_function.side_effect = TimeoutError()
+        with self.assertRaisesRegex(ValueError, "No files were sent"):
+            run_page(page, Mock(site=SITE), self.root / "never.json", {}, None)
+        page.evaluate.assert_not_called()
+        page.evaluate_handle.assert_not_called()
+        for handoff in (False, True):
+            job = Mock()
+            page.evaluate_handle.return_value = job
+            job.evaluate.return_value = {"expired": True}
+            with self.assertRaisesRegex(ValueError, r"timed out after 3 s.*No MP4.*--timeout"):
+                render_with_progress(page, {}, None, 3, handoff=handoff)
+            self.assertEqual(page.evaluate_handle.call_args.args[1][-2:], [3000, handoff])
+            job.dispose.assert_called_once()
+            job.evaluate_handle.assert_not_called()
 
     def test_attached_transport_uses_bounded_chunks_and_detects_short_reads(self):
         from replay_render import attached_movie
