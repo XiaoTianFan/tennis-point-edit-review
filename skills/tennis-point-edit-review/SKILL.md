@@ -5,7 +5,7 @@ description: Tennis video coach and editor. Read rallies with audio, chart shots
 
 # Courtside · 视频教练与逐分剪辑
 
-**2026.12.24-v29.1**。按用户目标选择最短可行路径。保留已有工程、原片、稳定编号、已采用边界和用户判断。沿用交互语言，明确指定优先，产物遵循[语言策略](references/output-language.md)。只更新技能时不触碰已有比赛或账户副本。
+**2026.12.24-v29.2**。按用户目标选择最短可行路径。保留已有工程、原片、稳定编号、已采用边界和用户判断。沿用交互语言，明确指定优先，产物遵循[语言策略](references/output-language.md)。只更新技能时不触碰已有比赛或账户副本。
 
 ## 第一轮
 
@@ -18,7 +18,7 @@ description: Tennis video coach and editor. Read rallies with audio, chart shots
 - **完整编辑、计分、核分或成片**读[剪辑与复核](references/match-edit.md)，沿用七阶段、三种编辑器、五页统计和正式模板。判分前准备首次标注，默认助手继续判读；局归属与逐分核验分别完成。明确连续授权则连续执行。同步需要教练时共用素材、逐分和证据，避免再看一遍相同片段。新增教练指标不写入正式比分或原五页分母。
 - **只估发球初速**读[估速架构](references/serve-speed-pipeline.md)、[证据恢复](references/serve-speed-audit.md)与[不确定性](references/serve-speed-uncertainty.md)。回放弧线不产生正式球速。**只需局部修改**读取对应专题，按[更正依赖](references/workflow.md#更正后的依赖)重算受影响部分。
 - **本地项目**用[任务工作区](references/job-storage.md)和[本地编辑器](references/local-editor.md)。保留用户原目录与源映射。外部编辑器按[编辑环境](references/editing-environments.md)适配。没有本地工具仍可直接开展能核实的分析，说明不可用的交互或导出功能。
-- **Tenmulate、第一视角、FPP 或比赛附件**按[复盘交付](references/match-exchange.md)从空页加载本场，核对人物、剪口及缺失分拍。沿用指定视点和版式，仅在影响结果且未说明时确认单画面或上下对照。要视频就直接完成导入、渲染、下载和核验。仅复盘时交接当前视图，仅要附件时提供分析及摘要。辅助估计不进统计。
+- **Tenmulate、第一视角、FPP 或比赛附件**按[复盘交付](references/match-exchange.md)从空页加载本场，核对人物、剪口及缺失分拍。沿用指定视点和版式，仅在影响结果且未说明时确认单画面或上下对照。要视频就直接完成导入、渲染、下载和核验。手工复盘交付单份 `replay.json`，同步精剪时一并交付绑定的 MP4，无需用户输入链接或摘要。仅要比赛服务附件时提供标准分析及摘要。辅助估计不进统计。
 
 ## 每次交付
 

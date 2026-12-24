@@ -884,6 +884,24 @@ class RevisionTests(unittest.TestCase):
         self.assertTrue(linked['unchanged'])
         self.assertEqual(linked['sha256'], prior['sha256'])
         self.assertNotIn(str(self.root), local.read_text())
+        from coach_exchange_series import unpack_replay
+        packet = self.root / 'replay.json'
+        single = self.send(edited_video=movie, replay_file=packet)
+        self.assertTrue(single['unchanged'])
+        self.assertEqual(unpack_replay(packet), (Path(linked['file']).read_bytes(), local.read_bytes()))
+        self.assertNotIn(str(self.root), packet.read_text())
+        self.assertEqual(single, self.send(edited_video=movie, replay_file=packet))
+        with self.assertRaises(ValueError):
+            self.send(replay_cues=packet, replay_file=packet)
+        with self.assertRaises(ValueError):
+            self.send(replay_file=self.store.directory / 'replay.json')
+        bad = parse(packet.read_bytes())
+        bad['analysis'] += ' '
+        packet.write_text(json.dumps(bad))
+        with self.assertRaises(ValueError):
+            unpack_replay(packet)
+        with self.assertRaisesRegex(ValueError, 'fresh replay JSON'):
+            self.send(edited_video=movie, replay_file=packet)
         doc = parse(local.read_bytes())
         cut = doc.pop('editor')
         self.assertEqual(doc, parse(source.read_bytes()))

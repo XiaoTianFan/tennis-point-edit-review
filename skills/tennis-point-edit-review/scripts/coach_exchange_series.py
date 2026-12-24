@@ -1,4 +1,4 @@
-"""Private analysis series. Only analysis.json and its external digest travel."""
+"""Private series with separate analysis, follow and local replay outputs."""
 
 import hashlib
 import json
@@ -283,6 +283,47 @@ def _publication(folder, root, store, data, old, body, retry):
     return target
 
 
+REPLAY_SCHEMA = 'tenmulate-local-replay/v1'
+REPLAY_LIMIT = 48 * 1024 * 1024
+
+
+def local_replay(body, cues):
+    # Retain the exact bytes of each verified document. No paths, local IDs,
+    # video or export receipt enter this optional, local-only container.
+    packet = dict(schema=REPLAY_SCHEMA, analysis=body.decode('utf-8'),
+                  cues=cues.decode('utf-8'), cuesSha256=sha(cues))
+    raw = json.dumps(packet, ensure_ascii=False, separators=(',', ':')).encode('utf-8') + b'\n'
+    check(len(raw) <= REPLAY_LIMIT, 'Replay exceeds 48 MiB. Use separate analysis and cues files')
+    return raw
+
+
+def unpack_replay(path):
+    file = safe_path(path)
+    check(file.is_file() and file.stat().st_size <= REPLAY_LIMIT, 'Choose a replay JSON up to 48 MiB')
+    with file.open('rb') as stream:
+        raw = stream.read(REPLAY_LIMIT + 1)
+    check(len(raw) <= REPLAY_LIMIT, 'Replay exceeds 48 MiB')
+    packet = parse(raw)
+    check(isinstance(packet, dict) and set(packet) == {'schema', 'analysis', 'cues', 'cuesSha256'}
+          and packet['schema'] == REPLAY_SCHEMA and isinstance(packet['analysis'], str)
+          and isinstance(packet['cues'], str), 'Choose a local replay JSON')
+    body, cues = packet['analysis'].encode('utf-8'), packet['cues'].encode('utf-8')
+    from replay_cues import LIMIT
+    check(len(body) <= MAX_BYTES and len(cues) <= LIMIT and sha(cues) == packet['cuesSha256'],
+          'Check the replay size and cues checksum')
+    info = parse(cues)
+    check(isinstance(info, dict) and info.get('sha256') == sha(body), 'Replay analysis and cues differ')
+    return body, cues
+
+
+def _same_bytes(path, body):
+    file = safe_path(path)
+    if not file.is_file() or file.stat().st_size != len(body):
+        return False
+    with file.open('rb') as stream:
+        return stream.read(len(body) + 1) == body
+
+
 def _publish(target, body):
     """Expose only complete validated bytes, without overwriting a competing writer."""
     target.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
@@ -296,12 +337,12 @@ def _publish(target, body):
         try:
             os.link(pending, target)
         except FileExistsError:
-            check(read_bytes(target, analysis=True) == body, 'Published revision changed')
+            check(_same_bytes(target, body), 'Published revision changed')
 
 
 def export(store, output, selection, kit, previous=None, match_ref=None, *, max_mib=32,
            through=None, follow_dir=None, stabilize_views=None, replay_cues=None,
-           edited_video=None, edit_receipt=None):
+           edited_video=None, edit_receipt=None, replay_file=None):
     """Append at most one immutable revision. Retries return the identical file."""
     root = safe_path(output)
     check(
@@ -321,7 +362,7 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
         project, record = snapshot(store)
         coach_revision = load(store, project)['revision'] if edited_video else None
     check(not edit_receipt or edited_video, 'Choose the edited video for this receipt')
-    check(not edited_video or replay_cues, 'Use --replay-cues for a local editor cut')
+    check(not edited_video or replay_cues or replay_file, 'Use --replay-file or --replay-cues for a local editor cut')
     old, head, prior = load_series(root)
     if old:
         check(match_ref in (None, old['matchRef']), 'Match reference changed. Start a new series')
@@ -332,13 +373,17 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
     check(not old or old['recording'] == clock.recording, 'Different source. Start a new series')
     ids = Identities(project, record, old['analysisId'] if old else secrets.token_hex(16), prior)
     cues = None
-    if replay_cues is not None:
-        replay_cues = safe_path(replay_cues)
+    replay_cues = safe_path(replay_cues) if replay_cues is not None else None
+    replay_file = safe_path(replay_file) if replay_file is not None else None
+    check(replay_file is None or replay_file != replay_cues, 'Use separate replay and cues paths')
+    for dest in (replay_cues, replay_file):
+        if dest is None:
+            continue
         for folder in [root, store.directory] + ([safe_path(follow_dir)] if follow_dir is not None else []):
-            check(not replay_cues.is_relative_to(folder) and not folder.is_relative_to(replay_cues),
-                  'Keep optional replay cues outside the project, analysis series and follow folder')
-        check(replay_cues.suffix.lower() == '.json' and replay_cues != safe_path(selection),
-              'Use a separate replay cues JSON path')
+            check(not dest.is_relative_to(folder) and not folder.is_relative_to(dest),
+                  'Keep optional replay cues and files outside the project, analysis series and follow folder')
+        check(dest.suffix.lower() == '.json' and dest != safe_path(selection),
+              'Use a separate replay cues or replay JSON path')
         cues = {}
     data, report = compile_match(project, record, plan, clock, ids, match_ref,
                                  stabilize_views=stabilize_views, cues=cues)
@@ -364,8 +409,12 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
             cues['editor'], movie, proofs = verified_cut(project, coach_revision, plan, clock, edited_video, edit_receipt)
             report['editorIntervals'] = len(cues['editor']['clips'])
         cues_bytes = encode_cues(cues, data, checksum, report)
-        check(not replay_cues.exists() or read_bytes(replay_cues) == cues_bytes,
+        check(replay_cues is None or not replay_cues.exists() or _same_bytes(replay_cues, cues_bytes),
               'Choose a fresh replay cues path for the new evidence')
+        if replay_file is not None:
+            packet = local_replay(body, cues_bytes)
+            check(not replay_file.exists() or _same_bytes(replay_file, packet),
+                  'Choose a fresh replay JSON path for the new evidence')
     revision = data['revision']
     target = root / f'r{revision:010d}'
     publication = None
@@ -414,7 +463,10 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
             if publication is not None:
                 _publish(publication, body)
                 result['followFile'] = str(publication)
-            if cues is not None:
+            if replay_cues is not None:
                 _publish(replay_cues, cues_bytes)
                 result.update(replayCues=str(replay_cues), cuesSha256=sha(cues_bytes))
+            if replay_file is not None:
+                _publish(replay_file, packet)
+                result.update(replayFile=str(replay_file), replaySha256=sha(packet))
     return result

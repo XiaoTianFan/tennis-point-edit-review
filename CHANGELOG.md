@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026.12.24-v29.2
+
+- Send one local replay JSON for interactive review. Pair the approved video on the same screen and keep the existing analysis and folder formats.
+- Let agents open that file, choose which video is on top, and tune tracking, attention, split steps and footwork. Preserve existing camera presets by default.
+
 ## 2026.12.24-v29.1
 
 - Start replay from an empty page. Check exact point spans and coverage before rendering. Hand off interactive review only when requested.

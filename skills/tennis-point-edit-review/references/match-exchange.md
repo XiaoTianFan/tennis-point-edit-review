@@ -46,7 +46,9 @@ python scripts/coach.py WORK/edit match-export WORK/series --selection WORK/sele
 
 用新目录开始，沿用同一目录更正。默认 `matchRef` 为空。只有比赛服务已提供对应的不含个人信息的编号，才在第一版传 `--match-ref`。不要填人名、文件名或链接。命令汇报文件路径、摘要、版次、实际拍数与各类缺口。核查 `outsideSelection`、`candidates`、`unrepresentable` 及 `unavailableTracks` 对应的缺失情况。需要时回到原记录补核。
 
-在 [Tenmulate](https://tenmulate.xiaotianfanx.com/match-replay) 选择「上传 JSON」或将 `analysis.json` 拖到复盘页。在设备上直接查看，无需 YM、视频、另附摘要或预渲染。经比赛记录下载的文件仍可用独立摘要核对。
+手动复盘只交付一份本地 `replay.json`。在上述 `match-export` 命令加 `--replay-file WORK/replay.json`。如果要上下同步，另加 `--edited-video WORK/out/review.mp4`，保留该视频相邻的导出回执和工程快照供核验。交付时只附对应 MP4，不交付私有目录。剪辑改过就重新核验并生成新文件。不要把视频交付回执 `*.replay.json` 当作复盘数据。
+
+打开 [Tenmulate](https://tenmulate.xiaotianfanx.com/match-replay)，选择「上传 JSON」，选复盘文件并可选同一次导出的 MP4，点「打开比赛」。不用输入链接或摘要。上下对照立即可看，「镜头与剪辑」中可换上下位置、隐藏或补选视频。旧版 `analysis.json` 可单独用或配原片，精剪另需配套的 `cues.json`。单文件 `tenmulate-local-replay/v1` 最多 48 MiB，保留原始分析及辅助数据字节，不能代替比赛服务或跟随文件夹中的标准分析。
 
 如有晃动且已完成[双重核对](coach-measurements.md)，可在导出命令加 `--stabilize-view VIEW`，多个机位分别指定。只对该固定机位的已核观测帧和机位首帧重读原图。先核对手工确认的首帧标记，再按真实显示时间校正工作副本内的像素，重新拟合后报告 `stabilizedPictures`。不修改原标注、原始时钟或比分。未确认、切镜或配准不稳时停止本次校正，复核后重试，或按原手动流程分开导出。不要对已稳定到参考图的坐标重复校正。
 
@@ -56,21 +58,21 @@ python scripts/coach.py WORK/edit match-export WORK/series --selection WORK/sele
 
 只希望在网页中复核时，支持 WebMCP 的浏览器可先用 `tenmulate_replay_status` 检查 `canPrepare`，再用 `tenmulate_prepare_replay` 预设导入。传分析文件的 `sha256`、`viewer`（按文件顺序 A 或 B）、`layout` 和所需剪辑参数。用辅助文件时加 `cuesSha256`。工具只接收参数，不传文件内容或本地路径。返回 `awaiting-local-files` 时，仍需用获授权的本地文件控件选取对应文件、打开比赛并核实结果。无法选取文件时不要把弹窗当作已导入。用户要成片时优先走下面的自动客户端，无需浏览器提供 WebMCP。
 
-自动交付优先用本地固定版引擎。首次把公开网页包下载到工作目录，保留压缩包即可，以后直接复用。引擎大小与 SHA-256 写在客户端内，校验在读取工程之前。网页从内存加载，浏览器上下文断网，不开端口。下载不带任何比赛信息。`--plan-only` 和视频回执均含 `engineSha256`。
+自动交付默认使用正式复盘页或指定的本地新版站点。原版 `--engine` 离线包适合复现旧镜头，不含新增的跟踪范围、注意力、脚步、触地后模拟和上下互换。仅需旧版离线复现时再[下载固定引擎](https://courtside-replay-lab.vercel.app/engine/f870364b0bc5b4881c2adf167f53f03e3be2713cdb5d5284a33522640244ef61.tgz)并加 `--engine WORK/tenmulate.tgz`。引擎大小与 SHA-256 在读取工程之前校验，浏览器上下文断网。回执含 `engineSha256`。
 
 ```sh
 python -m pip install "playwright>=1.61"
 python -m playwright install chromium
-curl -fL "https://courtside-replay-lab.vercel.app/engine/f870364b0bc5b4881c2adf167f53f03e3be2713cdb5d5284a33522640244ef61.tgz" -o WORK/tenmulate.tgz
-python scripts/replay_render.py WORK/pov.mp4 --project WORK/edit --selection WORK/selection.json --series WORK/replay-series --cues WORK/replay.json --kit "$kit" --viewer A --layout pov --engine WORK/tenmulate.tgz
+python scripts/replay_render.py WORK/pov.mp4 --project WORK/edit --selection WORK/selection.json --series WORK/replay-series --cues WORK/cues.json --replay-file WORK/replay.json --kit "$kit" --viewer A --layout pov
 ```
 
-先按前文起草并复核选段。命令自动生成或复用独立系列，打开隔离浏览器，加载文件并校验两份摘要，核对预期分数、视点、范围及画面尺寸，离线逐帧渲染。输出要求新文件。浏览器只支持 WebM 时在本地转成 MP4。校验完整解码、帧数、时钟及音轨，交付视频，随附 `.replay.json` 的范围和省略情况。未支持该接口的旧网页应提示缺少能力，用本地新版站点重试。不可将预览或失败回退称为完成。
+先按前文起草并复核选段。命令自动生成或复用独立系列，打开隔离浏览器，加载文件并校验两份摘要，核对预期分数、视点、范围及画面尺寸，在本机逐帧渲染。输出要求新文件。浏览器只支持 WebM 时在本地转成 MP4。校验完整解码、帧数、时钟及音轨，交付视频，随附 `.replay.json` 的范围和省略情况。未支持该接口的旧网页应提示缺少能力，用本地新版站点重试。不可将预览或失败回退称为完成。
 
-- 使用网页时去掉 `--engine`。可用支持 v1 的正式页，或指定 `--site http://127.0.0.1:4173/match-replay` 连接本地 Tenmulate。已有受用户授权的本地调试浏览器时，可加 `--attach http://127.0.0.1:9222`，要求恰有一个同地址空白复盘页。不要探测或接管未知会话。默认新建隔离浏览器。可传 `--chromium` 选择已安装的可执行文件。
+- 可用支持 v1 的正式页，或指定 `--site http://127.0.0.1:4173/match-replay` 连接本地 Tenmulate。已有受用户授权的本地调试浏览器时，可加 `--attach http://127.0.0.1:9222`，要求恰有一个同地址空白复盘页。不要探测或接管未知会话。默认新建隔离浏览器。可传 `--chromium` 选择已安装的可执行文件。
 - 上下对照改用 `--layout comparison --recording WORK/original.mp4`。只用生成分析的原始字节，大小、摘要、时长不符就停止。剪后 MP4、工作副本和转码后的 SDR 都不能冒充原件。原声须用户选择，`--audio` 仅支持 1 倍速且容器、音轨受支持时使用。单独第一视角无需视频。
+- 已有单文件可用 `--replay WORK/replay.json --layout comparison --cut editor --recording WORK/out/review.mp4`，省去 `--analysis`、`--cues` 和摘要选项。加 `--video-below` 让实拍在下。单画面省略视频及上下顺序。工程模式仍在本地写入独立 `--cues`，可另加 `--replay-file` 交接。
 - 已有导出可用 `--analysis WORK/replay-series/r0000000001/analysis.json` 替换 `--project`、`--selection`、`--series`，用 `--sha256` 或同名 `.sha256` 核对。`--cues` 可选，另有摘要可加 `--cues-sha256`。如需更正，使用当前版的 `--previous` 和新提示文件路径。
-- `--first 1 --last 4` 以 1 为首分，含两端，不给范围则全选。`--cut full` 保留已选原片区间，默认 `compact` 精简等待和已被替代的发球，`--cut highlights --actor viewer --stroke return` 选择接发特写。`--min-shots` 限制最短回合。前后留白 `--lead-ms`、`--tail-ms`，`--speed` 0.25 至 2 倍。`--eye-height`、`--setback` 单位米，`--fov` 水平角度，0 自适应，`--tracking` 0 至 1。只把机位高度当作视角参数，不用它推定真实身高。短回合优先按触球、弹地和实际终点检查，缺乏轨迹时报告缺口。
+- `--first 1 --last 4` 以 1 为首分，含两端，不给范围则全选。`--cut full` 保留已选原片区间，默认 `compact` 精简等待和已被替代的发球，`--cut highlights --actor viewer --stroke return` 选择接发特写。`--min-shots` 限制最短回合。前后留白 `--lead-ms`、`--tail-ms`，`--speed` 0.25 至 2 倍。`--eye-height`、`--setback` 单位米，`--fov` 水平角度，0 自适应，`--tracking` 0 至 1.25，默认 1 沿用原镜头。`--ball-focus`、`--opponent-focus`、`--target-focus` 取 0 至 2，默认 1，按触球、来球、出球与落点阶段动态调节。`--split-step` 和 `--footwork` 各取 0 至 1，默认 0。优先依据支撑标记，缺失时估计。落地或触网后的延续画面、视线与脚步都仅用于显示，不进入技术统计。只把机位高度当作视角参数，不用它推定真实身高。短回合优先按触球、弹地和实际终点检查，缺乏轨迹时报告缺口。
 
 网页缺少复盘接口时不传文件、不打开样例，改用兼容本地版本。浏览器核验或渲染超时也不算交付。先检查磁盘空间及进度，用 `--first` 和 `--last` 试跑短区间，再用足够的 `--timeout` 秒数重跑原定范围。不要把试片当作全片。
 
@@ -106,7 +108,7 @@ python scripts/replay_render.py WORK/pov.mp4 --project WORK/edit --selection WOR
 
 对只缺发次的已核有效发球，必须有同一剪口内接发的直接关联、原片时钟和有效落点，才可在本地复盘补示。发次仍未知，不能提高正式覆盖。`--projections` 仅在用户明确选择额外估计时启用。需要标定、复核后的接触与落地、至少 12 个飞行观测、留出验证及多种深度和时间扰动复算。若地面支撑、触球高度和过网区间均可独立核对，按已核时刻加入触球观测，留出三分之一的飞行观测。触球高度、过网时窗或余量与区间冲突时不画。预览中的球员脚步估计独立筛查。告知误差和敏感性，不把这些估计用于计分、测速、技术归因或训练标签。
 
-对新系列使用 `match-export ... --replay-cues WORK/replay.json`，可单独生成上述输入。普通分析仍按原版格式校验，拟合样本间距约 50 ms，受解算分辨率限制。只拼接独立复核且与下一触球位置相符的上升段，采样止于对手触球之前。不跨剪口、缺口或未核实的接续；未通过拟合的球保留时序和已知落点，不能用演示轨迹或最后赢家补全。
+对新系列使用 `match-export ... --replay-cues WORK/cues.json`，可单独生成上述输入。普通分析仍按原版格式校验，拟合样本间距约 50 ms，受解算分辨率限制。只拼接独立复核且与下一触球位置相符的上升段，采样止于对手触球之前。不跨剪口、缺口或未核实的接续；未通过拟合的球保留时序和已知落点，不能用演示轨迹或最后赢家补全。
 
 本地 `tenmulate-replay-cues/v1` 上限 8 MiB，绑定分析原字节摘要、分析 ID 及版次。按分保存保留区间，按拍保存接续、回合阶段、旋转依据、原片时钟、二跳时间、回应启动、经校验的脚步支撑点和已采纳的发球初速。左右手取已知档案，未知保持未知。无姓名、私有编号、路径、证据原文。检查 `fittedRebounds`、`rejectedJoins`、`timingOnly`、`missingStances` 等实际报告，零值可能省略。数据须与本版逐分逐拍对应，仅供用户本地选择。与 `private.json` 分开，两者都不进入比赛附件或跟随目录。普通版与精细版取样可能不同，勿中途切换累计发布策略。
 
@@ -135,7 +137,7 @@ python scripts/coach.py WORK/edit match-export WORK/series --selection WORK/sele
 
 - 原样重试返回相同版次和字节。分析内容有变才新增一版，`previousSha256` 指向上一份文件原字节。保留完整私有目录。误删、混入文件、摘要不符或并发更改时，先核对最新状态并恢复可信备份。不要清空历史来覆盖冲突。
 - 保留原球员、分和拍的本地编号。重命名标签、插入前一分或修正击球时刻不应把另一拍套进旧编号。新增事件用新编号。读者按数组顺序播放，编号只用于引用。更换原片、工程、球员身份或目标比赛要新开系列。
-- 交付 `r0000000001/analysis.json` 或指定版的同名文件，另行提供 `analysis.sha256` 的值。直读无需账户。经比赛服务传递时须核实权限、当事人对应关系、同意和原片身份，由服务分别处理录像与分析。下载后核对独立摘要。只分享获准的版本，不传选择文件、`private.json`、整个目录、编辑工程、个人档案或访问凭据。摘要可发现字节变化，不能证明发送者身份。导出不联网，不写比赛结果、等级或批准状态。
+- 比赛服务附件交付 `r0000000001/analysis.json` 或指定版的同名文件，另行提供 `analysis.sha256` 的值。直读无需账户。经比赛服务传递时须核实权限、当事人对应关系、同意和原片身份，由服务分别处理录像与分析。下载后核对独立摘要。只分享获准的版本，不传选择文件、`private.json`、整个目录、编辑工程、个人档案或访问凭据。摘要可发现字节变化，不能证明发送者身份。导出不联网，不写比赛结果、等级或批准状态。
 
 ## 时间与证据
 

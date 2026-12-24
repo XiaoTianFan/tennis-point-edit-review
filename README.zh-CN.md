@@ -46,6 +46,10 @@ python scripts/local_editor.py serve ../../outputs/first --library ../../outputs
 
 ## 在 Tenmulate 复盘
 
+手动复盘用 `match-export` 加 `--replay-file WORK/replay.json`。要和精剪视频同步，另加 `--edited-video WORK/out/review.mp4`。在[复盘页](https://tenmulate.xiaotianfanx.com/match-replay)打开这份 JSON 并可选配套 MP4，无需输入链接或摘要。可随时换上下位置、隐藏或补选视频。旧版分析文件仍可单独用。
+
+代理用 `--replay WORK/replay.json` 读取单文件。`--layout comparison --cut editor --recording WORK/out/review.mp4` 使用对应精剪，加 `--video-below` 将实拍移至下方。`--tracking` 上限为 1.25，`--ball-focus`、`--opponent-focus`、`--target-focus` 相对调整看球、看对手和预判落点，`--split-step`、`--footwork` 分别加分腿垫步和移动起伏。默认镜头保持原样。新功能使用正式站或本地新版。
+
 支持 WebMCP 的浏览器可在空页调用 `tenmulate_replay_status` 和 `tenmulate_prepare_replay`，按需准备本地文件对话框。预设导入还需核验文件。直接生成成片使用自动客户端，无需 WebMCP。
 
 先看 `--plan-only` 返回的 `plan.review`。每条列出第几分、第几拍、原片毫秒、缺项原因和是否保留该时段。被筛选排除、缺球路和缺视点分开处理。零帧计划只用于排查。
@@ -60,7 +64,7 @@ python scripts/local_editor.py serve ../../outputs/first --library ../../outputs
 
 按[视频交付](skills/tennis-point-edit-review/references/match-exchange.md#生成第一视角视频)从已核工程直接生成成片。`replay_render.py` 从支持 v1 接口的空白复盘页导入本场分析，可选第一视角、三维球场，或在上方同步显示原片或已核剪辑版。只在用户主动选择时打开示例。交付前复核影片、分段、遗漏的触球及画面估计。
 
-本地自动交付可下载一次[固定版引擎](https://courtside-replay-lab.vercel.app/engine/f870364b0bc5b4881c2adf167f53f03e3be2713cdb5d5284a33522640244ef61.tgz)，原样保存并加 `--engine WORK/tenmulate.tgz`。客户端先核对大小和摘要，再从内存加载，在断网的隔离浏览器中渲染。无需解压或启动服务。交互复盘时去掉此项。
+仅复现旧版镜头时可下载一次[固定版引擎](https://courtside-replay-lab.vercel.app/engine/f870364b0bc5b4881c2adf167f53f03e3be2713cdb5d5284a33522640244ef61.tgz)，原样保存并加 `--engine WORK/tenmulate.tgz`。客户端先核对大小和摘要，再从内存加载，在断网的隔离浏览器中渲染。无需解压或启动服务。交互复盘时去掉此项。
 
 用 `--plan-only` 先核对分段，用 `--open --attach` 在指定浏览器中交互复盘，两者都不生成视频。`--cut editor --edited-video WORK/out/review.mp4` 沿用已核剪口与计分板。`--cut highlights --actor viewer --stroke return` 制作接发合集。`--projections` 仅在明确启用后绘制额外估计，结果不进入统计。辅助数据留在本机，单打附件格式保持不变。
 
@@ -123,7 +127,7 @@ python tools/validate.py
 npm run check:adapters
 ```
 
-工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.24-v29.1**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
+工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.24-v29.2**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
 
 上版合并本地端点检查、视觉证据与集成复核改进，以及云端v27.0发球估速流水线；保留范围和验证边界见[集成记录](docs/v27-integration.md)。
 

@@ -101,7 +101,19 @@ python "$coach" WORK/edit match-export WORK/series --selection WORK/selection.js
 
 In Match Replay select **Upload JSON** and choose
 `WORK/series/r0000000001/analysis.json`. You can also drop it onto the page.
-Playback is local. No ratings account or video render is required.
+Playback is local. For a **single replay file with a synchronized edit**, use
+
+```sh
+python "$coach" WORK/edit match-export WORK/series --selection WORK/selection.json --kit "$kit" \
+  --replay-file WORK/replay.json --edited-video WORK/out/review.mp4
+```
+
+Choose `replay.json` and the same MP4 together on [Match Replay](https://tenmulate.xiaotianfanx.com/match-replay).
+Omit `--edited-video` for reconstruction alone. The video stays on the device.
+**Camera and cuts** switches between video above, below or hidden. The browser
+checks the pairing automatically. An older analysis plus its matching cues
+still works. Use the original `analysis.json` for a match service or follow folder.
+The local replay file differs from a movie's `*.replay.json` delivery receipt.
 
 Browsers with WebMCP can discover `tenmulate_replay_status` and
 `tenmulate_prepare_replay` on the empty page. These tools stage a checked
@@ -116,18 +128,17 @@ imports into an empty tab, checks the analysis identity, renders the selected
 points and fully decodes the saved MP4. The receipt records the points
 included and skipped. A sample cannot satisfy this request.
 
-For a local render, download the checked website build once. Keep it as a
-compressed file. The client checks its size and SHA-256 before opening the
-project. It serves the app from memory in a browser context with networking
-disabled. The receipt includes `engineSha256`. Reuse the archive offline.
+Use the current website for the new camera, post-impact motion and stack order.
+For legacy offline jobs, the [previous engine](https://courtside-replay-lab.vercel.app/engine/f870364b0bc5b4881c2adf167f53f03e3be2713cdb5d5284a33522640244ef61.tgz)
+remains available with `--engine WORK/tenmulate.tgz`. The client checks the
+compressed bytes before loading that version in an isolated, offline browser.
 
 ```sh
 python -m pip install "playwright>=1.61"
 python -m playwright install chromium
-curl -fL "https://courtside-replay-lab.vercel.app/engine/f870364b0bc5b4881c2adf167f53f03e3be2713cdb5d5284a33522640244ef61.tgz" -o WORK/tenmulate.tgz
 python skills/tennis-point-edit-review/scripts/replay_render.py WORK/pov.mp4 \
   --project WORK/edit --selection WORK/selection.json --series WORK/replay-series \
-  --cues WORK/replay.json --kit "$kit" --viewer A --layout pov --engine WORK/tenmulate.tgz
+  --cues WORK/cues.json --replay-file WORK/replay.json --kit "$kit" --viewer A --layout pov
 ```
 
 For comparison use `--layout comparison`. A project can supply the bound
@@ -147,13 +158,16 @@ substitute for either recording.
 | Monitor a long job | Browser stage, progress and available time estimates go to stderr about every 10 seconds. Check the final receipt on stdout after successful exit and save the MP4. |
 | Preserve footage with no usable 3D view | Add `--retain-timing` to a comparison. Combine with `--cut highlights --actor viewer --stroke return` to retain the selected returns with discrete timing diagrams. Count those separately from 3D shots. Gaps stay out. |
 | Keep one diagram for the whole cut | `--layout diagram` puts the verified video above recorded events. For the approved MP4, use `--cut editor`. No WebGL or projected flights. |
+| Use one file | `--replay WORK/replay.json` replaces the project, series, selection and cues inputs. Add `--cut editor --layout comparison --recording WORK/out/review.mp4` for the verified edit. |
+| Place the reconstruction on top | Add `--video-below` to a comparison. |
+| Tune first-person view | `--tracking` 0–1.25, `--ball-focus`, `--opponent-focus` and `--target-focus` 0–2. All default to 1. `--split-step` and `--footwork` 0–1 default to 0. Simulated movement and ball finishes stay outside the analysis. |
 | Select the view | `--layout pov`, `comparison`, `court` or `court-comparison`. Use `--orbit 0 -7.6 -2 24 15.5` in a court view. |
 | Compare B's returns | `--viewer B --cut highlights --actor viewer --stroke return --speed 0.75` |
 | Keep pauses | `--cut full`. Default `compact` trims waits and superseded attempts. |
 
 For interactive use, omit `--engine` and use a compatible official page
 or `--site http://127.0.0.1:4173/match-replay` for your trusted local build.
-If the live site lacks API v1, use the archive for unattended rendering.
+If a site lacks the required controls, use a current local build.
 Use `--software-gl` on a trusted machine without hardware acceleration.
 Allow extra time for CPU rendering. New editor cues keep the exact approved
 frame ranges alongside source time. A full normal-speed comparison at the
@@ -273,7 +287,7 @@ explicit confirmation, including in continuous mode. The [cleanup workflow](skil
 preserves original media, the final video, statistics, the reopenable project and
 its dependencies, and all skill content; it verifies integrity and reports net freed space.
 
-The current skill is **2026.12.24-v29.1**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
+The current skill is **2026.12.24-v29.2**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
 
 The previous release combined the local endpoint/vision/review improvements with the cloud v27.0 serve-speed pipeline. The [integration record](docs/v27-integration.md) describes the retained behavior and validation boundaries.
 

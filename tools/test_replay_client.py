@@ -62,6 +62,25 @@ class Client(unittest.TestCase):
             ]
         )
 
+    def test_attention_movement_and_stack_settings_are_optional_and_bounded(self):
+        before = options(self.args, 3)
+        self.assertNotIn("videoBelow", before)
+        self.assertEqual(set(before["camera"]), {"height", "setback", "fov", "tracking"})
+        self.args.video_below = True
+        with self.assertRaises(ValueError):
+            options(self.args, 3)
+        self.args.layout, self.args.tracking = "comparison", 1.25
+        self.args.ball_focus, self.args.opponent_focus, self.args.target_focus = 1.7, 0, 2
+        self.args.split_step, self.args.footwork = 0.25, 0.45
+        plan = options(self.args, 3)
+        self.assertTrue(plan["videoBelow"])
+        self.assertEqual(plan["camera"], dict(before["camera"], tracking=1.25, ballFocus=1.7,
+                         opponentFocus=0, targetFocus=2, splitStep=0.25, footwork=0.45))
+        for name, bad in (("tracking", 1.26), ("ball_focus", -1), ("target_focus", 2.1),
+                          ("split_step", 1.1), ("footwork", float("nan"))):
+            with patch.object(self.args, name, bad), self.assertRaises(ValueError):
+                options(self.args, 3)
+
     def test_render_progress_is_private_and_never_a_success_receipt(self):
         from unittest.mock import Mock
 

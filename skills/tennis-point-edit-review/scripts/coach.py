@@ -583,6 +583,8 @@ def main():
     exchange = sub.add_parser('match-export', help='Export a reviewed match JSON for first-person replay')
     exchange.add_argument('output', type=Path, help='Separate local series directory, reused for corrections')
     exchange.add_argument('--selection', type=Path, required=True, help='Reviewed match-draft selection')
+    exchange.add_argument('--replay-file', type=Path, metavar='FILE',
+                          help='Save one local replay JSON with the analysis, cues and optional edit timing')
     exchange.add_argument('--replay-cues', type=Path, metavar='FILE',
                           help='Keep denser fitted samples and save optional local movement and cut cues separately')
     exchange.add_argument('--edited-video', type=Path, help='Bind an editor MP4 and its verified cut to local cues')
@@ -673,6 +675,7 @@ def main():
                       export(store, args.output, args.selection, args.kit, args.previous, args.match_ref,
                              max_mib=args.max_mib, through=args.through, follow_dir=args.follow_dir,
                              stabilize_views=args.stabilize_view, replay_cues=args.replay_cues,
+                             replay_file=args.replay_file,
                              edited_video=args.edited_video, edit_receipt=args.edit_receipt))
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
             parser.error(str(exc))
