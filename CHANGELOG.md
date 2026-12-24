@@ -3,6 +3,7 @@
 ## 2026.12.24-v29.1
 
 - Start replay from an empty page. Check exact point spans and coverage before rendering. Hand off interactive review only when requested.
+- Distinguish optional WebMCP file selection, interactive handoff and verified delivery. Explain incompatible pages and timed-out jobs.
 - Inspect individual omissions by point, shot and source time. Validate timing-only coverage and support an empty diagnostic plan without starting an export.
 - Link replay shot numbers to stable source IDs, retained clips and verified output frames, including returns after a local opening serve.
 - Keep matched footage in compact and return reels on request, with event diagrams where the view or flight is missing.

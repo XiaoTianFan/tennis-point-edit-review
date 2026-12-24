@@ -103,6 +103,11 @@ In Match Replay select **Upload JSON** and choose
 `WORK/series/r0000000001/analysis.json`. You can also drop it onto the page.
 Playback is local. No ratings account or video render is required.
 
+Browsers with WebMCP can discover `tenmulate_replay_status` and
+`tenmulate_prepare_replay` on the empty page. These tools stage a checked
+file dialog for interactive review. The client below imports files and
+delivers movies independently of browser tool support.
+
 ### Deliver the movie
 
 For a requested first-person movie, use the local client with a reviewed

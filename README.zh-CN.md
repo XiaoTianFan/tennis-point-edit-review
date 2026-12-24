@@ -46,6 +46,8 @@ python scripts/local_editor.py serve ../../outputs/first --library ../../outputs
 
 ## 在 Tenmulate 复盘
 
+支持 WebMCP 的浏览器可在空页调用 `tenmulate_replay_status` 和 `tenmulate_prepare_replay`，按需准备本地文件对话框。预设导入还需核验文件。直接生成成片使用自动客户端，无需 WebMCP。
+
 先看 `--plan-only` 返回的 `plan.review`。每条列出第几分、第几拍、原片毫秒、缺项原因和是否保留该时段。被筛选排除、缺球路和缺视点分开处理。零帧计划只用于排查。
 
 用 `plan.contactIndex` 或 `render.contactIndex` 对照拍号与 `shotId`。本地补充的开场发球标为 `origin=opening`。用 `frame / fps` 在成片中定位，帧号从零算起。帧号为空时不要声称有精确对应帧。

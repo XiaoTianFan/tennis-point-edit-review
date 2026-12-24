@@ -54,6 +54,8 @@ python scripts/coach.py WORK/edit match-export WORK/series --selection WORK/sele
 
 使用支持 `window.tenmulateReplay.version === 1` 的网页。普通入口初始为空，可选上传 JSON 或打开样例。代理从空页加载本人指定的文件，绝不打开样例代交。手工导入仍可直接选 `analysis.json`。无需将原片、私有目录或附件上传到外部存储。
 
+只希望在网页中复核时，支持 WebMCP 的浏览器可先用 `tenmulate_replay_status` 检查 `canPrepare`，再用 `tenmulate_prepare_replay` 预设导入。传分析文件的 `sha256`、`viewer`（按文件顺序 A 或 B）、`layout` 和所需剪辑参数。用辅助文件时加 `cuesSha256`。工具只接收参数，不传文件内容或本地路径。返回 `awaiting-local-files` 时，仍需用获授权的本地文件控件选取对应文件、打开比赛并核实结果。无法选取文件时不要把弹窗当作已导入。用户要成片时优先走下面的自动客户端，无需浏览器提供 WebMCP。
+
 ```sh
 python -m pip install "playwright>=1.61"
 python -m playwright install chromium
