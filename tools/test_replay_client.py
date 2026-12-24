@@ -1,6 +1,8 @@
 """The client can only report success for this acquisition, render plan and movie."""
 
 import base64
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 import subprocess
 from pathlib import Path
@@ -19,6 +21,7 @@ from replay_render import (
     parser,
     portable_movie,
     receipt,
+    render_with_progress,
     trusted,
     verify_plan,
 )
@@ -50,6 +53,34 @@ class Client(unittest.TestCase):
                 "pov",
             ]
         )
+
+    def test_render_progress_is_private_and_never_a_success_receipt(self):
+        from unittest.mock import Mock
+
+        page = Mock()
+        job = page.evaluate_handle.return_value
+        job.evaluate.side_effect = [
+            dict(phase="rendering", fraction=0.315, remaining=15, session="secret", path="/private"),
+            dict(phase="fake", fraction=1),
+            dict(phase="saving", fraction=4),
+            dict(phase="saving", fraction=0.99, remaining=-1),
+            None,
+        ]
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as log:
+            self.assertIs(render_with_progress(page, {}, None, 30), job.evaluate_handle.return_value)
+        self.assertEqual(out.getvalue(), "")
+        self.assertEqual(
+            [json.loads(line) for line in log.getvalue().splitlines()],
+            [
+                dict(status="running", phase="rendering", percent=31.5, estimatedSecondsLeft=15),
+                dict(status="running", phase="saving", percent=99),
+            ],
+        )
+        job.dispose.assert_called_once()
+        job.evaluate.side_effect = RuntimeError("interrupted")
+        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+            render_with_progress(page, {}, None, 30)
+        self.assertEqual(job.dispose.call_count, 2)
 
     def test_attached_transport_uses_bounded_chunks_and_detects_short_reads(self):
         from replay_render import attached_movie

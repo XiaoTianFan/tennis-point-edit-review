@@ -132,6 +132,7 @@ substitute for either recording.
 | --- | --- |
 | Inspect coverage before encoding | Omit the MP4 output and add `--plan-only`. Read selected clips and omitted contacts. |
 | Open interactive review only | Omit the output and add `--open --attach http://127.0.0.1:9222` for an authorized local browser with one empty replay page. A verified comparison keeps the selected video in that visit. |
+| Monitor a long job | Browser stage, progress and available time estimates go to stderr about every 10 seconds. Check the final receipt on stdout after successful exit and save the MP4. |
 | Preserve footage with no usable 3D view | For a comparison with `--cut full` or `--cut editor`, add `--retain-timing`. Count timing diagrams separately from 3D shots. Gaps stay out. |
 | Select the view | `--layout pov`, `comparison`, `court` or `court-comparison`. Use `--orbit 0 -7.6 -2 24 15.5` in a court view. |
 | Compare B's returns | `--viewer B --cut highlights --actor viewer --stroke return --speed 0.75` |

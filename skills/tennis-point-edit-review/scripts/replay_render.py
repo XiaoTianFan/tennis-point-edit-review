@@ -428,6 +428,56 @@ def isolated_movie(page, task, local):
         page.evaluate("url => URL.revokeObjectURL(url)", link)
 
 
+def progress(phase, **values):
+    """Keep the single machine-readable success receipt on stdout."""
+    print(json.dumps(dict(status="running", phase=phase, **values)), file=sys.stderr, flush=True)
+
+
+def render_with_progress(page, auth, recording, timeout):
+    """Observe this render in place, with no globals or callbacks on a shared tab."""
+    job = page.evaluate_handle(
+        """([auth, recording, limit]) => {
+          const api = window.tenmulateReplay;
+          const timer = setTimeout(() => api.cancel(auth), limit);
+          const result = api.render(auth, recording).finally(() => clearTimeout(timer));
+          // Handle rejection immediately, then rethrow the original browser
+          // exception only when the client requests the result.
+          let settled = false, wake;
+          const finish = () => { settled = true; wake?.(); };
+          result.then(finish, finish);
+          const poll = async () => {
+            if (!settled) await new Promise(resolve => {
+              const id = setTimeout(() => { wake = undefined; resolve(); }, 10000);
+              wake = () => { clearTimeout(id); resolve(); };
+            });
+            return settled ? null : api.status().progress ?? {};
+          };
+          return { result, poll };
+        }""",
+        [auth, recording, timeout * 1000],
+    )
+    try:
+        while True:
+            update = job.evaluate("job => job.poll()")
+            if update is None:
+                return job.evaluate_handle("job => job.result")
+            phase = update.get("phase")
+            value = update.get("fraction")
+            # Only known, non-sensitive fields cross into the local job log.
+            if (
+                phase in ("opening", "verifying", "rendering", "finalizing", "saving")
+                and type(value) in (int, float)
+                and 0 <= value <= 1
+            ):
+                details = {"percent": round(100 * value, 1)}
+                pending = update.get("remaining")
+                if type(pending) is int and pending >= 0:
+                    details["estimatedSecondsLeft"] = pending
+                progress(phase, **details)
+    finally:
+        job.dispose()
+
+
 def run_page(page, args, analysis, expected, temp):
     page.wait_for_function("window.tenmulateReplay?.version === 1", timeout=30000)
     check(trusted(page.url) == trusted(args.site), "Unexpected replay page or redirect")
@@ -532,14 +582,7 @@ def run_page(page, args, analysis, expected, temp):
         )
         # Keep the File in the page. Transport only the receipt until the
         # completed job is bound to this plan.
-        task = page.evaluate_handle(
-            """([auth, recording, limit]) => {
-          const api = window.tenmulateReplay;
-          const timer = setTimeout(() => api.cancel(auth), limit);
-          return api.render(auth, recording).finally(() => clearTimeout(timer));
-        }""",
-            [auth, file_handle(page, args.recording), args.timeout * 1000],
-        )
+        task = render_with_progress(page, auth, file_handle(page, args.recording), args.timeout)
         done = task.evaluate("x => x.receipt")
         edited = args.cut == "editor"
         receipt(
@@ -557,6 +600,7 @@ def run_page(page, args, analysis, expected, temp):
             "Missing encoded movie or render checksum",
         )
         local = temp / ("capture.mp4" if done["codec"] == "avc" else "capture.webm")
+        progress("transferring", bytes=done["bytes"])
         if args.attach:
             attached_movie(task, local, done["bytes"])
         else:
@@ -721,7 +765,9 @@ def deliver(args):
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         folder = Path(tmp)
         path, result = capture(args, analysis, expected, folder)
+        progress("preparing-mp4", frames=result["frames"])
         path, conversion = portable_movie(path, result, args.audio)
+        progress("checking-mp4", frames=result["frames"])
         verify_movie(
             path,
             frames=result["frames"],
