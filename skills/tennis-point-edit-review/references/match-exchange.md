@@ -55,7 +55,7 @@ python scripts/coach.py WORK/edit match-export WORK/series --selection WORK/sele
 使用支持 `window.tenmulateReplay.version === 1` 的网页。普通入口初始为空，可选上传 JSON 或打开样例。代理从空页加载本人指定的文件，绝不打开样例代交。手工导入仍可直接选 `analysis.json`。无需将原片、私有目录或附件上传到外部存储。
 
 ```sh
-python -m pip install playwright
+python -m pip install "playwright>=1.61"
 python -m playwright install chromium
 python scripts/replay_render.py WORK/pov.mp4 --project WORK/edit --selection WORK/selection.json --series WORK/replay-series --cues WORK/replay.json --kit "$kit" --viewer A --layout pov
 ```
@@ -67,7 +67,21 @@ python scripts/replay_render.py WORK/pov.mp4 --project WORK/edit --selection WOR
 - 已有导出可用 `--analysis WORK/replay-series/r0000000001/analysis.json` 替换 `--project`、`--selection`、`--series`，用 `--sha256` 或同名 `.sha256` 核对。`--cues` 可选，另有摘要可加 `--cues-sha256`。如需更正，使用当前版的 `--previous` 和新提示文件路径。
 - `--first 1 --last 4` 以 1 为首分，含两端，不给范围则全选。`--cut full` 保留已选原片区间，默认 `compact` 精简等待和已被替代的发球，`--cut highlights --actor viewer --stroke return` 选择接发特写。`--min-shots` 限制最短回合。前后留白 `--lead-ms`、`--tail-ms`，`--speed` 0.25 至 2 倍。`--eye-height`、`--setback` 单位米，`--fov` 水平角度，0 自适应，`--tracking` 0 至 1。只把机位高度当作视角参数，不用它推定真实身高。短回合优先按触球、弹地和实际终点检查，缺乏轨迹时报告缺口。
 
+## 选择来源、视角和交付方式
+
+用户在已剪工程中要求生成 FPP，先读取当前工程、审批与逐拍证据。已说明人物或要保留的版式就沿用。只有结果确实不明时才问一句，例如“需要单独第一视角，还是上面放实拍、下面放第一视角？” 自行核对点序、身份和原片。模型可直接读取原片时优先原生视听，只为定位争议或校准时钟、空间补取帧。已验数据按版本复用。
+
+- **先查覆盖**。去掉命令里的 MP4 输出路径，加 `--plan-only`。读取 `pointNumbers`、`skipped`、`clips` 及 `coverage`。分别汇报总触球、有轨迹、缺视点、入选、仅时序和额外估计数。只渲染了几拍便说明是哪几拍，不得把它说成完整一场。缺失严重时先复核仍可恢复的证据，再用同参数带输出路径生成影片。
+- **只做交互**。在已授权本地浏览器使用 `--attach http://127.0.0.1:9222 --open`，不写输出路径。返回 `opened: true` 且 `rendered: false`，视点与选段交还用户。单独传 `--attach` 加输出路径则在该浏览器中渲染，分块读取并校验结果。出现多个同址页面、样例或已打开的工程时保留其状态，改用隔离浏览器。禁止修改下载管理器、接管未知会话或关闭用户标签页。
+- **对照交接**。交互复盘时，同一页面可直接沿用已校验的原片或计分成片。核对 `attachedSha256` 与本次选片一致。切换原片和成片必须重选，导出时再次验片。
+- **保留有击球时间但缺少三维证据的实拍**。请求保留时，对照布局加 `--cut full --retain-timing` 或 `--cut editor --retain-timing`。下方仅随时间显示已知事件、当拍站位与落点。分别报告 `coverage.selected` 三维击球数、`renderedTimingOnly` 仅有时序的击球数和 `timingClips` 全段使用时序图的片段数。无有效击球时间的空缺始终跳过。
+- **选画面**。`pov` 为第一视角，`court` 为三维球场，`comparison` 和 `court-comparison` 在对应视角上方加实拍。工程模式自动找到已绑定原片；也可给 `--recording` 指定同字节文件。三维支持 `--orbit 0 -7.6 -2 24 15.5`，依次是目标横纵米数、方位角、仰角和半径米数。其余场景用前文的第一视角参数。
+- **保留剪辑及计分板**。在工程命令用新提示文件路径，加 `--layout comparison --cut editor --edited-video WORK/out/review.mp4`。脚本读取相邻的 `export.json` 和 `project-snapshot.json`，异地保存时另传 `--edit-receipt WORK/out/export.json`。也可于 `match-export` 时加 `--edited-video` 和 `--replay-cues`，以后从 `--analysis`、`--cues` 加 `--cut editor --recording WORK/out/review.mp4` 交付对照。仅接受经核验的成片、相同原片和工程快照、未改的裁剪方案。按原片时间重建动作，按成片时间取实拍与保留的声音。跳过静帧、未选区间、缺口与无可用视角的区间。非顺序合集或任意重编码无法建立映射，回到已核工程重新导出。两条时间线的片段均记入回执。
+- **验证交付**。浏览器编码完成后核对字节摘要。按实测格式在本地把全范围画布或 WebM 转为有限范围 BT.709 H.264，核对完整解码、尺寸、帧数、时长、音轨和最终摘要。看首尾及跳剪前后，重建标签不能遮挡实拍记分牌。视频链接与回执一起交付；未生成或未通过校验就明确说明，不以网页或 JSON 替代。
+
 ## 可选本地运动信息
+
+对只缺发次的已核有效发球，必须有同一剪口内接发的直接关联、原片时钟和有效落点，才可在本地复盘补示。发次仍未知，不能提高正式覆盖。`--projections` 仅在用户明确选择额外估计时启用。需要标定、复核后的接触与落地、至少 12 个飞行观测、留出验证及多种深度和时间扰动复算。预览中的球员脚步估计独立筛查。告知误差和敏感性，不把这些估计用于计分、测速、技术归因或训练标签。
 
 对新系列使用 `match-export ... --replay-cues WORK/replay.json`，可单独生成上述输入。普通分析仍按原版格式校验，拟合样本间距约 50 ms，受解算分辨率限制。只拼接独立复核且与下一触球位置相符的上升段，采样止于对手触球之前。不跨剪口、缺口或未核实的接续；未通过拟合的球保留时序和已知落点，不能用演示轨迹或最后赢家补全。
 

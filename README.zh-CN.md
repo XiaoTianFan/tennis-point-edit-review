@@ -46,7 +46,11 @@ python scripts/local_editor.py serve ../../outputs/first --library ../../outputs
 
 ## 在 Tenmulate 复盘
 
-要成片时按[视频交付](skills/tennis-point-edit-review/references/match-exchange.md#生成第一视角视频)从已核工程直接生成。`replay_render.py` 在支持 v1 接口的空白复盘页导入本次分析，可交付第一视角或原片上下对照。核验分析身份、原片、分段与实际 MP4，支持精简等待、挑选击球及调整机位。附件与私有脚步信息分开。
+按[视频交付](skills/tennis-point-edit-review/references/match-exchange.md#生成第一视角视频)从已核工程直接生成成片。`replay_render.py` 从支持 v1 接口的空白复盘页导入本场分析，可选第一视角、三维球场，或在上方同步显示原片或已核剪辑版。只在用户主动选择时打开示例。交付前复核影片、分段、遗漏的触球及画面估计。
+
+用 `--plan-only` 先核对分段，用 `--open --attach` 在指定浏览器中交互复盘，两者都不生成视频。`--cut editor --edited-video WORK/out/review.mp4` 沿用已核剪口与计分板。`--cut highlights --actor viewer --stroke return` 制作接发合集。`--projections` 仅在明确启用后绘制额外估计，结果不进入统计。辅助数据留在本机，单打附件格式保持不变。
+
+对照复盘会把已验证的视频一并交给当前页面。若想保留缺少轨迹的实拍片段，在对照模式下用 `--cut full` 或 `--cut editor` 配合 `--retain-timing`。下方按时展示击球、已知站位和落点，单列时序图与三维回放的覆盖量，跳过无时间证据的空缺。
 
 新版分析 JSON 上限为 32 MiB。对方使用旧版时，加上 `--max-mib 16` 导出兼容文件。
 
@@ -105,7 +109,7 @@ python tools/validate.py
 npm run check:adapters
 ```
 
-工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.24-v29.0**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
+工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.24-v29.1**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
 
 上版合并本地端点检查、视觉证据与集成复核改进，以及云端v27.0发球估速流水线；保留范围和验证边界见[集成记录](docs/v27-integration.md)。
 

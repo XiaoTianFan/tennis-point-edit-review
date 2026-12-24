@@ -102,7 +102,7 @@ python scripts/local_editor.py scorecards WORK/edit WORK/score-input.json --expe
 python scripts/local_editor.py render WORK/edit WORK/out --play-only --lead-ms 850 --expected-revision 13 --plan-only
 ```
 
-上例版号用保存的实际值。`--play-only` 或导出框“精简准备与重发”读取匹配当前工程的 `coach.json`。按真实试发顺序识别 let、失误及有效发球，去掉已被后续发球替代的尝试，保留二发失误、所有实战回球、定格页及计分。回看接缝，尤其是跳剪前后发次标签、出球、落点、反应与图层时钟。`keptUnchanged` 逐项核对，证据不完整就保留原剪口。仅提供通过[端点核验](endpoint-checks.md)的 `--endpoints WORK/endpoints.json` 才精简尾部，`--tail-ms 600` 不能覆盖更晚的必要反应。未请求精简、已剪来片或需要保留原节奏时用当前剪辑。
+上例版号用保存的实际值。`--play-only` 或导出框“精简准备与重发”读取匹配当前工程的 `coach.json`。按真实试发顺序识别 let、失误及有效发球，去掉已被后续发球替代的尝试，保留二发失误、所有实战回球、定格页及计分。若同一剪口中唯一的有效发球发次未知，但已直接关联可信接发且两者均有原片时钟，只精简准备，不删发球，不补发次，并记入 `unnumberedServes`。回看接缝，尤其是跳剪前后发次标签、出球、落点、反应与图层时钟。`keptUnchanged` 逐项核对，证据不完整就保留原剪口。仅提供通过[端点核验](endpoint-checks.md)的 `--endpoints WORK/endpoints.json` 才精简尾部，`--tail-ms 600` 不能覆盖更晚的必要反应。未请求精简、已剪来片或需要保留原节奏时用当前剪辑。
 
 核对 `ranges`、`omittedAttempts` 及片长，用同一组参数去掉 `--plan-only`，加 `--plan-key` 和预览所得 `playCut.key`，用户要求成片时加 `--user-requested`。不写回 master，也不修改教练记录、答案、计分或确认。若只需某几分，额外使用选段参数。计分板重新渲染可以使图层审核状态失效，保留原答案和事实，不能自行勾选确认。
 

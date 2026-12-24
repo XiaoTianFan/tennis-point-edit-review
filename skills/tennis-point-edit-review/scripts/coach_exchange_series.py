@@ -300,7 +300,8 @@ def _publish(target, body):
 
 
 def export(store, output, selection, kit, previous=None, match_ref=None, *, max_mib=32,
-           through=None, follow_dir=None, stabilize_views=None, replay_cues=None):
+           through=None, follow_dir=None, stabilize_views=None, replay_cues=None,
+           edited_video=None, edit_receipt=None):
     """Append at most one immutable revision. Retries return the identical file."""
     root = safe_path(output)
     check(
@@ -318,6 +319,9 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
             plan = dict(plan, points=plan['points'][:through], coverage='excerpt')
     with store.locked():
         project, record = snapshot(store)
+        coach_revision = load(store, project)['revision'] if edited_video else None
+    check(not edit_receipt or edited_video, 'Choose the edited video for this receipt')
+    check(not edited_video or replay_cues, 'Use --replay-cues for a local editor cut')
     old, head, prior = load_series(root)
     if old:
         check(match_ref in (None, old['matchRef']), 'Match reference changed. Start a new series')
@@ -355,6 +359,10 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
     checksum = sha(body)
     if cues is not None:
         from replay_cues import encode as encode_cues
+        if edited_video:
+            from replay_edit import verified_cut
+            cues['editor'], movie, proofs = verified_cut(project, coach_revision, plan, clock, edited_video, edit_receipt)
+            report['editorIntervals'] = len(cues['editor']['clips'])
         cues_bytes = encode_cues(cues, data, checksum)
         check(not replay_cues.exists() or read_bytes(replay_cues) == cues_bytes,
               'Choose a fresh replay cues path for the new evidence')
@@ -389,6 +397,11 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
             check(read_bytes(selection) == selection_bytes, 'Selection changed during export. Review it again')
             check(load_series(root)[1] == head, 'Series changed during export. Check the latest digest')
             unchanged(identity)
+            if edited_video:
+                unchanged(movie)
+                check(all(read_bytes(path) == body for path, body in proofs)
+                      and load(store, now)['revision'] == coach_revision,
+                      'The approved cut changed during export')
             if not retry:
                 check(not target.exists(), 'Revision already exists')
                 if old:

@@ -116,6 +116,68 @@ class ReviewEvidence(unittest.TestCase):
         self.assertNotIn('hands',data)
         self.assertEqual(parse(packed)['sha256'],sha(encode(data)))
 
+    def test_unknown_attempt_only_in_local_file_before_a_reviewed_return(self):
+        p, r = synthetic(count=4)
+        serve, reply = r['shots'][:2]
+        serve['attempt'] = None
+
+        def build():
+            cues = {}
+            ids = Identities(p, r, 'test')
+            data, report = compile_match(p, r, source_selection(p, r), self.clock, ids, None, cues=cues)
+            return data, report, ids.state(), cues['points'][0]
+
+        data, report, issued, row = build()
+        self.assertEqual(data['points'][0]['coverage'], 'partial')
+        self.assertEqual(data['points'][0]['shots'][0]['stroke'], reply['stroke'])
+        self.assertEqual(report['localServeAttemptsUnknown'], 1)
+        self.assertEqual(report['tracks'], 11)
+        opening = row['opening']
+        self.assertIsNone(opening['shot']['attempt'])
+        self.assertEqual(opening['shot']['shotId'], data['points'][0]['pointId'] + '-serve')
+        self.assertLess(opening['shot']['track']['samples'][-1][0], round(reply['t'] * 1000))
+        self.assertFalse(row['shots'][0]['linked'])
+        serve['confidence'] = 'low'
+        other, _, again, withheld = build()
+        self.assertNotIn('opening', withheld)
+        self.assertEqual(encode(data), encode(other))
+        self.assertEqual(issued, again)
+        serve['confidence'] = 'high'
+        reply.pop('replyTo')
+        self.assertNotIn('opening', build()[-1])
+
+    def test_conditional_drawing_never_becomes_a_measured_track(self):
+        p, r = synthetic(count=4)
+        shot = r['shots'][1]
+        shot['track'] = shot['track'][6:]
+        cues = {}
+        data, report = compile_match(p, r, source_selection(p, r), self.clock, Identities(p, r, 'test'), None, cues=cues)
+        hit = data['points'][0]['shots'][1]
+        self.assertIsNone(hit['track'])
+        self.assertNotIn('projection', hit)
+        self.assertGreater(report['previewArcs'], 0)
+        self.assertGreater(report['withheld.span'], 0)
+        arc = cues['points'][0]['shots'][1]['projection']['arc']
+        self.assertLess(arc['heldPx'], 1)
+        self.assertEqual(arc['observations'], len(shot['track']))
+        self.assertEqual(arc['samples'][0][0], hit['tMs'])
+        self.assertEqual(arc['samples'][-1][0], hit['bounce']['tMs'])
+        self.assertLess(arc['samples'][-1][3], .04)
+        self.assertNotIn('projection', cues['points'][0]['shots'][0])
+        # Never redraw a net interruption, failed camera, missing depth,
+        # stale clock or a strike with contradictory held-out evidence.
+        from coach_record import validate, derive
+        from replay_projection import local_projection
+        maps = validate(r, p)
+        derived = derive(r, maps)[shot['id']]
+        cal, view = maps['source'], r['views'][0]
+        for changes in (dict(contactPx=[0, 0]), dict(track=shot['track'][:9]), dict(feet=None), dict(gap='cut'),
+                        dict(fit=False), dict(netTouch='cord'), dict(clock='edit'), dict(confidence='low')):
+            self.assertIsNone(local_projection(dict(shot, **changes), derived, hit, view, cal, self.clock))
+        self.assertIsNone(local_projection(shot, derived, hit, view, dict(cal, status='floor'), self.clock))
+        for reason in ('residual', 'conflict', 'interrupted', 'off', 'contact'):
+            self.assertIsNone(local_projection(shot, dict(derived, flight=dict(reason=reason)), hit, view, cal, self.clock))
+
     def test_no_bridge_between_different_fits(self):
         from collections import Counter
         from replay_cues import extra_flight
@@ -654,6 +716,46 @@ class RevisionTests(unittest.TestCase):
 
     def send(self, **options):
         return export(self.store, self.output, self.selection, self.kit, **options)
+
+    def test_bound_verified_edit_never_replaces_original_analysis_clock(self):
+        from local_media import export_video
+        folder = self.root / 'approved'
+        project = self.store.get()
+        result = export_video(project, folder, user_requested=True)
+        movie = Path(result['path'])
+        source = self.root / 'prior.json'
+        prior = self.send(replay_cues=source)
+        with self.assertRaisesRegex(ValueError, 'replay-cues'):
+            self.send(edited_video=movie)
+        local = self.root / 'linked.json'
+        linked = self.send(edited_video=movie, replay_cues=local)
+        self.assertTrue(linked['unchanged'])
+        self.assertEqual(linked['sha256'], prior['sha256'])
+        self.assertNotIn(str(self.root), local.read_text())
+        doc = parse(local.read_bytes())
+        cut = doc.pop('editor')
+        self.assertEqual(doc, parse(source.read_bytes()))
+        self.assertEqual(cut['sha256'], result['sha256'])
+        self.assertEqual(len(cut['clips']), 2)
+        self.assertEqual(cut['clips'][0]['inMs'], 0)
+        self.assertEqual(cut['clips'][0]['outMs'], cut['clips'][1]['inMs'])
+        report = folder / 'export.json'
+        saved = parse(report.read_bytes())
+        for fields in [dict(revision=-1), dict(state='running'), dict(verifiedDecode=False),
+                       dict(ranges=[]), dict(sha256='f'*64), dict(originals=[])]:
+            report.write_text(json.dumps(dict(saved, **fields)))
+            with self.assertRaises(ValueError):
+                self.send(edited_video=movie, replay_cues=local)
+        report.write_text(json.dumps(saved))
+        # Moving the MP4 is safe. The submitted bytes, never a filename
+        # or a location stored inside the receipt, are authoritative.
+        copy_path = self.root / 'relocated.mp4'
+        copy_path.write_bytes(movie.read_bytes())
+        self.assertTrue(self.send(edited_video=copy_path, edit_receipt=report, replay_cues=local)['unchanged'])
+        with copy_path.open('r+b') as handle:
+            handle.write(b'wrong')
+        with self.assertRaisesRegex(ValueError, 'exact verified'):
+            self.send(edited_video=copy_path, edit_receipt=report, replay_cues=local)
 
     def test_replay_cues_are_bound_local_and_not_published_in_follow(self):
         follow = self.root/'follow'

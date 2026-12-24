@@ -156,7 +156,7 @@ def result(shot):
     return value
 
 
-def contact(shot, derived, clock, player, ids, point_id, report, *, detail=False):
+def contact(shot, derived, clock, player, ids, point_id, report, *, detail=False, local_id=None):
     verified = shot.get('clock') == 'source' and bool(shot.get('clockEvidence'))
     form = {'halfVolley': 'half-volley', 'smash': 'unknown'}.get(shot.get('form'), shot.get('form', 'unknown'))
     if (
@@ -167,7 +167,7 @@ def contact(shot, derived, clock, player, ids, point_id, report, *, detail=False
     ):
         form = 'slice'
     hit = clock.event(shot['t'], verified)
-    shot_id = ids.shot(shot['id'], point_id, player, hit)
+    shot_id = local_id or ids.shot(shot['id'], point_id, player, hit)
     out = dict(
         shotId=shot_id,
         tMs=hit,
@@ -268,6 +268,11 @@ def point(row, ranges, evidence, call, ids, clock, derived, report, *, detail=Fa
         if shot.get('confidence', 'unknown') == 'unknown' or (
             shot['stroke'] == 'serve' and not shot.get('attempt')
         ):
+            if detail:
+                if shot.get('confidence', 'unknown') == 'unknown':
+                    report['reviewConfidence'] += 1
+                if shot['stroke'] == 'serve' and not shot.get('attempt'):
+                    report['reviewServeAttempt'] += 1
             report['unrepresentable'] += 1
             missing = True
             continue
@@ -347,7 +352,7 @@ def compile_match(project, record, plan, clock, ids, match_ref, *, stabilize_vie
     check(report['contacts'] or any(p['winnerId'] for p in points), 'Review evidence before exporting')
     if cues is not None:
         from replay_cues import enrich
-        enrich(record, selected, points, derived, ids, clock, report, cues)
+        enrich(dict(record, shots=reviewed), selected, points, derived, ids, clock, report, cues, maps)
     surface = record['surface'] if record['surface'] in ('hard', 'grass', 'clay', 'other') else 'unknown'
     return dict(
         schema=SCHEMA,

@@ -112,21 +112,37 @@ points and fully decodes the saved MP4. The receipt records the points
 included and skipped. A sample cannot satisfy this request.
 
 ```sh
-python -m pip install playwright
+python -m pip install "playwright>=1.61"
 python -m playwright install chromium
 python skills/tennis-point-edit-review/scripts/replay_render.py WORK/pov.mp4 \
   --project WORK/edit --selection WORK/selection.json --series WORK/replay-series \
   --cues WORK/replay.json --kit "$kit" --viewer A --layout pov
 ```
 
-For stacked comparison use `--layout comparison --recording WORK/original.mp4`.
-The original must match the exact file used for analysis. Use `--cut full`,
-the default compact cut, or `--cut highlights --actor viewer --stroke return`.
-Use `--site http://127.0.0.1:4173/match-replay` for a trusted local site.
-Pass `--attach` only for a user-designated loopback debugging session. The
-optional `--replay-cues` file from `match-export` carries local timing,
-handedness, movement and validated launch evidence. Keep it outside the
-shared series and the follow folder. The shared JSON format is unchanged.
+For comparison use `--layout comparison`. A project can supply the bound
+original directly. With an existing analysis choose `--recording WORK/original.mp4`.
+For an approved editor movie, including the scorecards, add
+`--cut editor --edited-video WORK/out/review.mp4` to the project command.
+Keep the adjacent `export.json` and `project-snapshot.json` together. The
+client verifies the approved MP4, project, source and retained intervals.
+Use a fresh cues filename when adding the cut. Ordinary transcodes cannot
+substitute for either recording.
+
+| Goal | Options |
+| --- | --- |
+| Inspect coverage before encoding | Omit the MP4 output and add `--plan-only`. Read selected clips and omitted contacts. |
+| Open interactive review only | Omit the output and add `--open --attach http://127.0.0.1:9222` for an authorized local browser with one empty replay page. A verified comparison keeps the selected video in that visit. |
+| Preserve footage with no usable 3D view | For a comparison with `--cut full` or `--cut editor`, add `--retain-timing`. Count timing diagrams separately from 3D shots. Gaps stay out. |
+| Select the view | `--layout pov`, `comparison`, `court` or `court-comparison`. Use `--orbit 0 -7.6 -2 24 15.5` in a court view. |
+| Compare B's returns | `--viewer B --cut highlights --actor viewer --stroke return --speed 0.75` |
+| Keep pauses | `--cut full`. Default `compact` trims waits and superseded attempts. |
+
+Use `--site http://127.0.0.1:4173/match-replay` for a trusted local build.
+The optional `--replay-cues` file from `match-export` carries timing, hands,
+responses, movement and validated launch evidence. `--projections` explicitly
+enables screened, lower-confidence estimates when available. The renderer
+labels them and reports their counts. Keep local cues outside the analysis
+series, match attachments and follow folder. The shared JSON stays unchanged.
 
 For long recordings, use a new series and add `--through 1 --follow-dir WORK/points`
 to the first export. Increase the count as more point slots are reviewed.
@@ -226,7 +242,7 @@ explicit confirmation, including in continuous mode. The [cleanup workflow](skil
 preserves original media, the final video, statistics, the reopenable project and
 its dependencies, and all skill content; it verifies integrity and reports net freed space.
 
-The current skill is **2026.12.24-v29.0**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
+The current skill is **2026.12.24-v29.1**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
 
 The previous release combined the local endpoint/vision/review improvements with the cloud v27.0 serve-speed pipeline. The [integration record](docs/v27-integration.md) describes the retained behavior and validation boundaries.
 

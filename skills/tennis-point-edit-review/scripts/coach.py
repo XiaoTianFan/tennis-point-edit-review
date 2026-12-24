@@ -585,6 +585,8 @@ def main():
     exchange.add_argument('--selection', type=Path, required=True, help='Reviewed match-draft selection')
     exchange.add_argument('--replay-cues', type=Path, metavar='FILE',
                           help='Keep denser fitted samples and save optional local movement and cut cues separately')
+    exchange.add_argument('--edited-video', type=Path, help='Bind an editor MP4 and its verified cut to local cues')
+    exchange.add_argument('--edit-receipt', type=Path, help='Editor export.json if outside the MP4 folder')
     exchange.add_argument('--kit', type=Path, required=True, help='Trusted local Tenmulate collaboration/match folder')
     exchange.add_argument('--max-mib', type=int, choices=(16, 32), default=32,
                           help='Analysis size ceiling in MiB. Use 16 for older readers (default 32)')
@@ -670,7 +672,8 @@ def main():
             result = (draft(store, args.output) if args.action == 'match-draft' else
                       export(store, args.output, args.selection, args.kit, args.previous, args.match_ref,
                              max_mib=args.max_mib, through=args.through, follow_dir=args.follow_dir,
-                             stabilize_views=args.stabilize_view, replay_cues=args.replay_cues))
+                             stabilize_views=args.stabilize_view, replay_cues=args.replay_cues,
+                             edited_video=args.edited_video, edit_receipt=args.edit_receipt))
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
             parser.error(str(exc))
         print(json.dumps(result, ensure_ascii=False))

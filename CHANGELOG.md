@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026.12.24-v29.1
+
+- Start replay from an empty page. Check exact point spans and coverage before rendering. Hand off interactive review only when requested.
+- Link an approved MP4 and its retained source intervals to local cues for comparisons that keep the user's trims and scoreboard.
+- Offer first person, 3D, synchronized comparisons and a return reel. Keep screened estimates optional and outside official measurements and results.
+- Preserve a directly reviewed live serve with unknown attempt number. Count only the endpoint proofs actually used.
+- Verify the saved bytes from an attached browser, normalize canvas video to limited-range BT.709 and test the full decode.
+
 ## 2026.12.24-v29.0
 
 - Generate pre-point scorecards from the adopted ledger. Keep the chosen design and verify the score graphic before rendering.
