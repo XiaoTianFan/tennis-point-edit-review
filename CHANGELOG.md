@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026.12.25-v29.3
+
+- Let agents select a court for an interactive session or a movie with `--venue`, including both indoor practice halls. Preserve the browser preference and match data.
+- Start first-person replays and comparisons with split step and footwork at 25% each. Keep explicit zero values and omit both options for the legacy offline engine, diagrams and court views.
+
 ## 2026.12.24-v29.2
 
 - Send one local replay JSON for interactive review. Pair the approved video on the same screen and keep the existing analysis and folder formats.

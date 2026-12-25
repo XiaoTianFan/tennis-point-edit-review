@@ -48,7 +48,9 @@ python scripts/local_editor.py serve ../../outputs/first --library ../../outputs
 
 手动复盘用 `match-export` 加 `--replay-file WORK/replay.json`。要和精剪视频同步，另加 `--edited-video WORK/out/review.mp4`。在[复盘页](https://tenmulate.xiaotianfanx.com/match-replay)打开这份 JSON 并可选配套 MP4，无需输入链接或摘要。可随时换上下位置、隐藏或补选视频。旧版分析文件仍可单独用。
 
-代理用 `--replay WORK/replay.json` 读取单文件。`--layout comparison --cut editor --recording WORK/out/review.mp4` 使用对应精剪，加 `--video-below` 将实拍移至下方。`--tracking` 上限为 1.25，`--ball-focus`、`--opponent-focus`、`--target-focus` 相对调整看球、看对手和预判落点，`--split-step`、`--footwork` 分别加分腿垫步和移动起伏。默认镜头保持原样。新功能使用正式站或本地新版。
+在当前网站的球员视角和三维场地回放中可加 `--venue practice-hall-1` 或 `--venue practice-hall-2`（气膜馆）。此项只改变本次场景，不改变用户的场地偏好或原始球路。
+
+代理用 `--replay WORK/replay.json` 读取单文件。`--layout comparison --cut editor --recording WORK/out/review.mp4` 使用对应精剪，加 `--video-below` 将实拍移至下方。`--tracking` 上限为 1.25，`--ball-focus`、`--opponent-focus`、`--target-focus` 相对调整看球、看对手和预判落点，`--split-step`、`--footwork` 分别调整分腿垫步和移动起伏，第一视角均默认 0.25，设为 0 可单独关闭。新功能使用正式站或本地新版。
 
 支持 WebMCP 的浏览器可在空页调用 `tenmulate_replay_status` 和 `tenmulate_prepare_replay`，按需准备本地文件对话框。预设导入还需核验文件。直接生成成片使用自动客户端，无需 WebMCP。
 
@@ -127,7 +129,7 @@ python tools/validate.py
 npm run check:adapters
 ```
 
-工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.24-v29.2**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
+工作流与编辑器指南在 `references/`，正式模板在 `examples/`，计算与取证工具在 `scripts/`。当前版本 **2026.12.25-v29.3**；估速方法详见[中英文说明](docs/serve-speed-explained.md)。
 
 上版合并本地端点检查、视觉证据与集成复核改进，以及云端v27.0发球估速流水线；保留范围和验证边界见[集成记录](docs/v27-integration.md)。
 
