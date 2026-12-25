@@ -62,10 +62,27 @@ class Client(unittest.TestCase):
             ]
         )
 
+    def test_venue_is_optional_and_only_applies_to_rendered_courts(self):
+        self.assertNotIn("venue", options(self.args, 3))
+        for name in ("practice-hall-1", "practice-hall-2"):
+            with patch.object(self.args, "venue", name):
+                self.assertEqual(options(self.args, 3)["venue"], name)
+                for key, value in (("layout", "diagram"), ("engine", self.root / "legacy.tgz")):
+                    with patch.object(self.args, key, value), self.assertRaises(ValueError):
+                        options(self.args, 3)
+
     def test_attention_movement_and_stack_settings_are_optional_and_bounded(self):
         before = options(self.args, 3)
         self.assertNotIn("videoBelow", before)
-        self.assertEqual(set(before["camera"]), {"height", "setback", "fov", "tracking"})
+        self.assertEqual(before["camera"]["splitStep"], 0.25)
+        self.assertEqual(before["camera"]["footwork"], 0.25)
+        with patch.object(self.args, "split_step", 0):
+            self.assertEqual(options(self.args, 3)["camera"], dict(before["camera"], splitStep=0))
+        with patch.object(self.args, "layout", "comparison"), patch.object(self.args, "footwork", 0):
+            self.assertEqual(options(self.args, 3)["camera"], dict(before["camera"], footwork=0))
+        for name, value in (("layout", "court"), ("layout", "diagram"), ("engine", self.root / "legacy.tgz")):
+            with patch.object(self.args, name, value):
+                self.assertEqual(set(options(self.args, 3)["camera"]), {"height", "setback", "fov", "tracking"})
         self.args.video_below = True
         with self.assertRaises(ValueError):
             options(self.args, 3)

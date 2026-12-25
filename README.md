@@ -160,7 +160,8 @@ substitute for either recording.
 | Keep one diagram for the whole cut | `--layout diagram` puts the verified video above recorded events. For the approved MP4, use `--cut editor`. No WebGL or projected flights. |
 | Use one file | `--replay WORK/replay.json` replaces the project, series, selection and cues inputs. Add `--cut editor --layout comparison --recording WORK/out/review.mp4` for the verified edit. |
 | Place the reconstruction on top | Add `--video-below` to a comparison. |
-| Tune first-person view | `--tracking` 0–1.25, `--ball-focus`, `--opponent-focus` and `--target-focus` 0–2. All default to 1. `--split-step` and `--footwork` 0–1 default to 0. Simulated movement and ball finishes stay outside the analysis. |
+| Set a venue for this visit or export | Add `--venue practice-hall-1` or `--venue practice-hall-2` for the indoor courts. The latter is an air-supported hall. Omit the option for the usual venue. It affects presentation only. |
+| Tune first-person view | `--tracking` 0–1.25, `--ball-focus`, `--opponent-focus` and `--target-focus` 0–2. All default to 1. `--split-step` and `--footwork` 0–1 each default to 0.25 in first person. Pass 0 to disable either effect. Simulated movement and ball finishes stay outside the analysis. |
 | Select the view | `--layout pov`, `comparison`, `court` or `court-comparison`. Use `--orbit 0 -7.6 -2 24 15.5` in a court view. |
 | Compare B's returns | `--viewer B --cut highlights --actor viewer --stroke return --speed 0.75` |
 | Keep pauses | `--cut full`. Default `compact` trims waits and superseded attempts. |
@@ -287,7 +288,7 @@ explicit confirmation, including in continuous mode. The [cleanup workflow](skil
 preserves original media, the final video, statistics, the reopenable project and
 its dependencies, and all skill content; it verifies integrity and reports net freed space.
 
-The current skill is **2026.12.24-v29.2**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
+The current skill is **2026.12.25-v29.3**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
 
 The previous release combined the local endpoint/vision/review improvements with the cloud v27.0 serve-speed pipeline. The [integration record](docs/v27-integration.md) describes the retained behavior and validation boundaries.
 

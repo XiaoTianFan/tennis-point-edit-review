@@ -29,6 +29,10 @@ VIRTUAL_SITE = "http://127.0.0.1:4173/match-replay"
 LOCAL = ("localhost", "127.0.0.1", "::1")
 STACKED = ("comparison", "court-comparison", "diagram")
 COURT = ("court", "court-comparison")
+VENUES = (
+    "practice-hall-1", "practice-hall-2", "hard-open-arena", "clay-sunset-arena",
+    "grass-center-court", "timber-hall", "clay-stadium", "covered-grass-arena",
+)
 
 
 def trusted(url, *, browser=False):
@@ -234,10 +238,18 @@ def options(args, count):
         "Use --cut highlights to select a stroke or actor",
     )
     extra = {}
+    if args.venue is not None:
+        check(not args.engine and args.layout != "diagram" and args.venue in VENUES,
+              "Use --venue with a 3D or first-person layout on the current site")
+        extra["venue"] = args.venue
     if args.video_below:
         check(args.layout in STACKED, "Use --video-below with a comparison")
         extra["videoBelow"] = True
     camera = dict(height=args.eye_height, setback=args.setback, fov=args.fov, tracking=args.tracking)
+    # Record the effective first-person defaults in the receipt. The pinned
+    # legacy engine accepts only the original four camera fields.
+    if args.layout in ("pov", "comparison") and not args.engine:
+        camera.update(splitStep=0.25, footwork=0.25)
     for key, gain, limit in (("ballFocus", args.ball_focus, 2), ("opponentFocus", args.opponent_focus, 2),
                              ("targetFocus", args.target_focus, 2), ("splitStep", args.split_step, 1),
                              ("footwork", args.footwork, 1)):
@@ -1149,6 +1161,7 @@ def parser():
     p.add_argument("--cues", type=Path)
     p.add_argument("--cues-sha256")
     p.add_argument("--viewer", required=True)
+    p.add_argument("--venue", choices=VENUES, help="Court appearance for this visit or render only")
     p.add_argument("--layout", required=True, choices=("pov", "comparison", *COURT, "diagram"))
     p.add_argument(
         "--orbit",
@@ -1193,7 +1206,7 @@ def parser():
     for name in ("ball-focus", "opponent-focus", "target-focus"):
         p.add_argument("--" + name, type=float, help="Relative first-person attention, 0 to 2 (default 1)")
     for name in ("split-step", "footwork"):
-        p.add_argument("--" + name, type=float, help="First-person movement, 0 to 1 (default 0)")
+        p.add_argument("--" + name, type=float, help="First-person movement, 0 to 1 (default 0.25, use 0 to disable)")
     p.add_argument("--video-below", action="store_true", help="Stack the match video below the replay")
     engine = p.add_mutually_exclusive_group()
     engine.add_argument("--site", default=SITE)
