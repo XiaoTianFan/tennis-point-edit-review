@@ -105,9 +105,12 @@ Revisit the source video and sound for `review.windows` before delivery.
   the order of the two panels or hide the video.
 - **Local analysis** · Run `python "$scripts/coach.py" MATCH report --player A --format html --output WORK/brief.html`.
   To save history with the player's agreement, run
-  `python "$scripts/coach.py" MATCH publish --profiles ID_A ID_B --date YYYY-MM-DD --library WORK/history.sqlite`.
-  Map IDs to players once. Use the real date. The same file can be imported again
-  without counting it twice. Publish from a single source per match.
+  `python "$scripts/coach.py" MATCH publish --profiles ID_A ID_B --library WORK/history.sqlite`.
+  Supply `--date YYYY-MM-DD` if the file lacks a date. Reimporting the same file
+  counts the match once. Publish from a single source per match.
+- **Across matches** · Run `python "$scripts/coach.py" MATCH report --profiles ID_A ID_B --player ID_A --all-matches --library WORK/history.sqlite --format html --output WORK/history.html`.
+  Replace the IDs with the same people's local IDs in this file's A/B order.
+  The literal values `A` and `B` always select the slots in the current match.
 
 ### Deliver the movie
 

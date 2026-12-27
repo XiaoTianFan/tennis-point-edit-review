@@ -271,6 +271,16 @@ def _publish(db, project, data):
     _save_snapshot(db, project['projectId'], snapshot(data, project))
 
 
+def match_player(slot_or_id, profiles):
+    """File reports can refer to a stable slot or a mapped local ID."""
+    if slot_or_id in ('A', 'B'):
+        return slot_or_id
+    for slot, profile in profiles.items():
+        if profile['id'] == slot_or_id:
+            return slot
+    raise ValueError('For match.json select --player A or B, or a player ID supplied in --profiles')
+
+
 def _save_snapshot(db, project_id, snap, *, imported=False):
     check(
         snap['date'] and len(snap['profiles']) == (4 if snap.get('teams') else 2) and
@@ -663,7 +673,7 @@ def main():
         subparser.add_argument('--names', nargs=2, metavar=('NAME_A', 'NAME_B'), help='Private display names')
         subparser.add_argument('--date', help='Match date YYYY-MM-DD if missing from match.json')
         if command == 'report':
-            subparser.add_argument('--player', required=True, help='Local player ID or A/B for match.json without --profiles')
+            subparser.add_argument('--player', required=True, help='For match.json use A, B or a mapped ID from --profiles. For a project use the local slot')
             subparser.add_argument('--filter', type=json.loads, default={})
             subparser.add_argument('--compare', type=json.loads, help='Question JSON with phase, outcome, field, value, optional against')
             subparser.add_argument('--all-matches', action='store_true')
@@ -756,6 +766,7 @@ def main():
                         changed = _save_snapshot(db, p['projectId'], imported, imported=True)
                     print(json.dumps(dict(match=imported['id'], sha256=stamp, changed=changed)))
                     return
+                args.player = match_player(args.player, imported['profiles'])
                 check(not args.include_notes, 'Private notes stay in the original editor project')
                 check(not args.all_matches or (args.profiles and args.library), 'Use --profiles and --library to compare history')
             except (ValueError, OSError, subprocess.SubprocessError, sqlite3.Error) as exc:

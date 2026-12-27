@@ -990,6 +990,15 @@ class RevisionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'exact verified'):
             self.send(edited_video=copy_path, edit_receipt=report, replay_cues=local)
 
+    def test_match_report_resolves_slots_and_explicit_local_profile_ids(self):
+        from coach import match_player
+
+        self.assertEqual(match_player('A', {}), 'A')
+        self.assertEqual(match_player('B', {'A': {'id': 'B'}}), 'B')
+        self.assertEqual(match_player('alice', {'A': {'id': 'ben'}, 'B': {'id': 'alice'}}), 'B')
+        with self.assertRaisesRegex(ValueError, 'select --player'):
+            match_player('alice', {})
+
     def test_single_match_delivery_reopens_in_dashboard_and_local_history(self):
         import sqlite3
         from coach import _save_snapshot

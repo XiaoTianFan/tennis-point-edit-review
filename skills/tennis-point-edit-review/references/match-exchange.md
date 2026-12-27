@@ -65,8 +65,11 @@ python scripts/coach.py WORK/edit match-export WORK/series --selection WORK/sele
 
 ```sh
 python scripts/coach.py MATCH report --player A --format html --output WORK/brief.html
-python scripts/coach.py MATCH publish --profiles player-a player-b --date 2026-12-01 --library WORK/history.sqlite
+python scripts/coach.py MATCH publish --profiles player-a player-b --library WORK/history.sqlite
+python scripts/coach.py MATCH report --profiles player-a player-b --player player-a --all-matches --library WORK/history.sqlite --format html --output WORK/history.html
 ```
+
+比赛文件缺少日期时给 `publish` 补 `--date YYYY-MM-DD`。查询用 `--player A`、`--player B` 或 `--profiles` 指定的实际 ID。A、B 固定表示本场选手位置。跨场报告按 ID 合并，当前比赛只统计一次。
 
 报告只使用文件中已核的实际观察和合规测量。选段、缺拍、未知和区间都要说明。个人训练计划、文字评语、编辑时间线和视频留在原工程。
 

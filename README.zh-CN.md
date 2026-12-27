@@ -58,7 +58,7 @@ python scripts/replay_render.py --match MATCH --viewer A --layout pov --plan-onl
 python scripts/coach.py MATCH report --player A --format html --output WORK/brief.html
 ```
 
-按 `review.windows` 带原声复核缺口。核对 `plan.repairs` 的显示估计及 `plan.gaps` 剩余断球，`--no-continuity` 可查看未补线的结果。要求无断球时，核对选段和跳过项后加 `--require-continuous` 渲染。估计不写回统计。经确认后，可用 `python scripts/coach.py MATCH publish --profiles ID_A ID_B --date YYYY-MM-DD --library WORK/history.sqlite` 存入本地球员历史。替换真实双方 ID 和日期，按人映射。详见[交付指南](skills/tennis-point-edit-review/references/match-exchange.md)。
+按 `review.windows` 带原声复核缺口。核对 `plan.repairs` 的显示估计及 `plan.gaps` 剩余断球，`--no-continuity` 可查看未补线的结果。要求无断球时，核对选段和跳过项后加 `--require-continuous` 渲染。估计不写回统计。经确认后，可用 `python scripts/coach.py MATCH publish --profiles ID_A ID_B --library WORK/history.sqlite` 存入本地球员历史。缺日期时加 `--date YYYY-MM-DD`，按人映射实际 ID。跨场查询可用 `MATCH report --profiles ID_A ID_B --player ID_A --all-matches --library WORK/history.sqlite`。详见[交付指南](skills/tennis-point-edit-review/references/match-exchange.md)。
 
 在当前网站的球员视角和三维场地回放中可加 `--venue practice-hall-1` 或 `--venue practice-hall-2`（气膜馆）。此项只改变本次场景，不改变用户的场地偏好或原始球路。
 
