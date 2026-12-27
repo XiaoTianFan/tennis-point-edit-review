@@ -837,6 +837,18 @@ def render_with_progress(page, auth, recording, timeout, *, handoff=False):
         job.dispose()
 
 
+def verify_open_tab(page, expected):
+    # The header identifies the actual file. A packed match and its
+    # internal analysis have distinct digests, both checked at load time.
+    digest = expected.get("matchSha256") or expected["sha256"]
+    page.wait_for_function(
+        """prefix => window.tenmulateReplay?.status().state === 'manual' &&
+         document.querySelector('.replay-id')?.textContent.includes(prefix)""",
+        arg=digest[:10],
+        timeout=20000,
+    )
+
+
 def run_page(page, args, analysis, expected, temp):
     check(trusted(page.url) == trusted(args.site), "Unexpected replay page or redirect")
     try:
@@ -950,12 +962,7 @@ def run_page(page, args, analysis, expected, temp):
                 ),
             )
             plan["attachedSha256"] = attached["attachedSha256"]
-            page.wait_for_function(
-                """prefix => window.tenmulateReplay?.status().state === 'manual' &&
-                 document.querySelector('.replay-id')?.textContent.includes(prefix)""",
-                arg=expected["sha256"][:10],
-                timeout=20000,
-            )
+            verify_open_tab(page, expected)
         if args.plan_only or args.open:
             return None, {k: v for k, v in plan.items() if k != "session"}
         print(

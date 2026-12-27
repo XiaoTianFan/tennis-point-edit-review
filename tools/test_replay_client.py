@@ -29,6 +29,7 @@ from replay_render import (
     receipt,
     render_with_progress,
     run_page,
+    verify_open_tab,
     trusted,
     verify_index,
     verify_plan,
@@ -160,6 +161,17 @@ class Client(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "interrupted"):
             render_with_progress(page, {}, None, 30)
         self.assertEqual(job.dispose.call_count, 2)
+
+    def test_open_tab_confirms_the_displayed_file_not_the_internal_analysis(self):
+        from unittest.mock import Mock
+
+        page = Mock()
+        for identity, prefix in [({"sha256": "a" * 64}, "a"), ({"sha256": "a" * 64, "matchSha256": "b" * 64}, "b")]:
+            verify_open_tab(page, identity)
+            args, kwargs = page.wait_for_function.call_args
+            self.assertEqual(kwargs["arg"], prefix * 10)
+            self.assertIn("manual", args[0])
+            self.assertIn(".replay-id", args[0])
 
     def test_incompatible_site_and_expired_jobs_cannot_publish_a_result(self):
         from unittest.mock import Mock
