@@ -116,6 +116,46 @@ class ReviewEvidence(unittest.TestCase):
         self.assertNotIn('hands',data)
         self.assertEqual(parse(packed)['sha256'],sha(encode(data)))
 
+    def test_match_preserves_movement_bounds_without_giving_unmapped_steps_a_position(self):
+        from match_file import encode as pack, open_match
+        from replay_cues import encode as encode_cues
+        p, r = synthetic(count=4)
+        first = r['shots'][0]
+        first.update(movementEvidence='No private notes', footwork=[
+            dict(kind='split', player='B', t=.55, xy=first['opponent'], pixelError=1, timingError=.02),
+            dict(kind='push', player='B', t=.71, xy=first['opponent'], timingError=.01)],
+            responseMove=dict(player='B', state='waiting', action='starts', toward='left',
+                              t=.62, timingError=.016, evidence='No private notes'))
+        r['shots'][1]['responseMove'] = dict(player='A', state='travelling', direction='left',
+                                             evidence='No private notes')
+        cues, chart = {}, dict(revision=2)
+        data, _ = compile_match(p, r, source_selection(p,r), self.clock, Identities(p,r,'test'),
+                                None, cues=cues, chart=chart)
+        body = encode(data)
+        local = encode_cues(cues, data, sha(body))
+        packet = pack(body, local, chart)
+        self.assertNotIn(b'No private notes', packet)
+        with tempfile.TemporaryDirectory() as folder, patch.object(series, 'conformance'):
+            path = Path(folder)/'match.json'
+            path.write_bytes(packet)
+            snap, stamp = open_match(path, None)
+        self.assertEqual(stamp, sha(packet))
+        a, b = snap['rows'][:2]
+        self.assertAlmostEqual(a['responseMove']['elapsed'], .22)
+        self.assertGreater(a['responseMove']['bound'], .016)
+        self.assertEqual(b['responseMove'], dict(player='A', state='travelling', direction='left'))
+        split, push = a['footwork']
+        self.assertAlmostEqual(split['elapsed'], .15)
+        self.assertGreater(split['bound'], .02)
+        self.assertIn('shift', split)
+        self.assertAlmostEqual(push['elapsed'], .31)
+        self.assertEqual(push['status'], 'noError')
+        self.assertNotIn('xy', push)
+        self.assertEqual(len(cues['points'][0]['shots'][0]['support']), 1)
+        chart['points'][0]['shots'][0]['steps'][0]['timing'][0] = .45
+        with self.assertRaisesRegex(ValueError, 'Invalid step'):
+            pack(body, local, chart)
+
     def test_unknown_attempt_only_in_local_file_before_a_reviewed_return(self):
         p, r = synthetic(count=4)
         serve, reply = r['shots'][:2]
@@ -329,6 +369,25 @@ class ReviewEvidence(unittest.TestCase):
         self.assertIsNone(local_projection(shot, derived, hit, view, dict(cal, status='floor'), self.clock))
         for reason in ('residual', 'conflict', 'interrupted', 'off', 'contact'):
             self.assertIsNone(local_projection(shot, dict(derived, flight=dict(reason=reason)), hit, view, cal, self.clock))
+
+    def test_independent_rebound_survives_missing_outgoing_track_only_with_reviewed_reply(self):
+        from collections import Counter
+        from replay_cues import extra_flight
+
+        shot = dict(result='in', track={'samples': [[400, 0, 0, .034]]})
+        following = dict(track=None, tMs=1000)
+        row = dict(rise=dict(stage='apex', path=[[.4, 0, 0, .034], [.6, .5, 2, 2],
+                                                [.95, 1, 5.5, 1.2], [1, 1, 6, 1]]))
+        reply = dict(t=1, clock='source', clockEvidence='observed', status='reviewed',
+                     contactPx=[320, 240], feet=[300, 260])
+        report = Counter()
+        for change in [dict(status='candidate'), dict(t=.96), dict(feet=None), dict(clockEvidence='')]:
+            extra_flight(shot, following, row, dict(reply, **change), self.clock, report)
+            self.assertEqual(len(shot['track']['samples']), 1)
+        extra_flight(shot, following, row, reply, self.clock, report)
+        self.assertEqual([s[0] for s in shot['track']['samples']], [400, 600, 950])
+        self.assertEqual(report['fittedRebounds'], 1)
+        self.assertIsNone(following['track'])
 
     def test_no_bridge_between_different_fits(self):
         from collections import Counter
@@ -930,6 +989,74 @@ class RevisionTests(unittest.TestCase):
             handle.write(b'wrong')
         with self.assertRaisesRegex(ValueError, 'exact verified'):
             self.send(edited_video=copy_path, edit_receipt=report, replay_cues=local)
+
+    def test_single_match_delivery_reopens_in_dashboard_and_local_history(self):
+        import sqlite3
+        from coach import _save_snapshot
+        from match_file import open_match
+
+        first = export(self.store, self.output, None, self.kit, default_match=True)
+        file = Path(first['matchFile'])
+        self.assertEqual(file.name, 'match.json')
+        self.assertEqual(list(file.parent.iterdir()), [file])
+        self.assertFalse(file.is_relative_to(self.output))
+        self.assertEqual(first['contactCount'], 2)
+        self.assertEqual(first['review']['contacts'], first['contactCount'])
+        self.assertEqual(first['review']['tracked'], 0)
+        self.assertEqual(first['review']['status'], 'recheck-source')
+        self.assertEqual({r['point'] for r in first['review']['windows']}, {1, 2})
+        body, cues, facts, stamp = series.read_packet(file)
+        self.assertEqual(stamp, first['matchSha256'])
+        self.assertEqual(sha(body), first['sha256'])
+        self.assertEqual(facts['cuesSha256'], sha(cues))
+        self.assertNotIn(b'private.mp4', file.read_bytes())
+        self.assertNotIn(b'Test serve', file.read_bytes())
+        self.assertEqual(self.send(default_match=True)['matchFile'], str(file))
+        with self.assertRaisesRegex(ValueError, 'Reload'):
+            self.send(default_match=True, expected_versions=(0, 0))
+        roster = ['p-one', 'p-two']
+        with self.assertRaisesRegex(ValueError, 'distinct'):
+            open_match(file, self.kit, ['one', 'one'])
+        snap, digest = open_match(file, self.kit, roster, ['Ada', 'Ben'], facts['date'] or '2026-12-01')
+        self.assertEqual(stamp, digest)
+        self.assertEqual([s['profile'] for s in snap['rows']], roster)
+        self.assertEqual(len(snap['points']), 2)
+        self.assertTrue(all('contact' not in s and 'regions' not in s for s in snap['rows']))
+        self.assertNotIn(b'p-one', file.read_bytes())
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        pid = 'portable:' + snap['id']
+        for inserted in [True, False]:
+            with db:
+                self.assertIs(_save_snapshot(db, pid, snap, imported=True), inserted)
+        self.assertEqual(db.execute('SELECT count(*) FROM matches').fetchone()[0], 1)
+        self.assertEqual(db.execute('SELECT count(*) FROM participants').fetchone()[0], 2)
+        from local_model import Conflict
+        changed = dict(snap, revision=snap['revision']+1, profiles=dict(zip('BA', snap['profiles'].values())))
+        with self.assertRaises(Conflict), db:
+            _save_snapshot(db, pid, changed, imported=True)
+
+    def test_rehashed_foreign_or_private_match_details_cannot_be_imported(self):
+        from match_file import compact
+        packet = read(self.send(default_match=True)['matchFile'])
+        bad = self.root / 'altered.json'
+        bad.write_bytes(compact(dict(packet, coaching=packet['coaching']+' ')))
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            series.read_packet(bad)
+        for change in [dict(shotId='foreign'), dict(notes='Private'), dict(repair='zone'),
+                       dict(regions={'contact': [[1, -2], [1, 3]]}), dict(height=True)]:
+            facts = json.loads(packet['coaching'])
+            facts['points'][0]['shots'][0].update(change)
+            body = compact(facts)
+            bad.write_bytes(compact(dict(packet, coaching=body.decode(), coachingSha256=sha(body))))
+            with self.assertRaises(ValueError):
+                series.read_packet(bad)
+        facts = json.loads(packet['coaching'])
+        facts['points'].reverse()
+        body = compact(facts)
+        bad.write_bytes(compact(dict(packet, coaching=body.decode(), coachingSha256=sha(body))))
+        with self.assertRaises(ValueError):
+            series.read_packet(bad)
 
     def test_replay_cues_are_bound_local_and_not_published_in_follow(self):
         follow = self.root/'follow'

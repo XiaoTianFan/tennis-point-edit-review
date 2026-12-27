@@ -170,7 +170,7 @@ python scripts/coach_export.py offline MATCH1/edit PAIR.html --add MATCH2/edit -
 
 ### 第一视角试打
 
-在 Tenmulate 切换双方视角或给比赛记录附加逐分分析，用[单打分析导出](match-exchange.md)。只传授权的分析文件，另行提供摘要。保留原片、编辑工程和完整版本目录。
+用[单打分析导出](match-exchange.md)生成一份 `match.json`。本地「分析 → 比赛 JSON」也可下载。助手可在 Tenmulate 打开本场、从任一端回看或直接导出影片。保留这份文件即可再做逐拍报告，经授权后将双方映射到本地球员档案。只带选中范围的已核事实，不带私有笔记、账号或录像。继续编辑需另保留原工程。
 
 ### 换电脑继续编辑
 

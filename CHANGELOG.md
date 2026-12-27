@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.27-v30
+
+- Deliver one local `match.json` from a reviewed singles study. Reopen it in Tenmulate, produce a report, or map A and B to private profiles for local history. Keep project backups and service attachments separate.
+- List source-time windows to revisit before delivery. Retain independently supported incoming rebounds even when the reply has no fitted outgoing path. Check for estimates and missing ball intervals in the chosen cut.
+- Let the client load this file or the current project directly into a fresh replay page. Keep movie receipts in a private subfolder. Support an optional verified original or editor cut.
+- Add a small pinned checker installer and a local Analysis download for the same file.
+
 ## 2026.12.25-v29.3
 
 - Let agents select a court for an interactive session or a movie with `--venue`, including both indoor practice halls. Preserve the browser preference and match data.

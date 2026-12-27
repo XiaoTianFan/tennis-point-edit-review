@@ -1,6 +1,7 @@
 """Portable shot ledger CLI and opt-in local profile library."""
 import argparse
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -267,7 +268,10 @@ def _index_people(db, match):
 
 
 def _publish(db, project, data):
-    snap = snapshot(data, project)
+    _save_snapshot(db, project['projectId'], snapshot(data, project))
+
+
+def _save_snapshot(db, project_id, snap, *, imported=False):
     check(
         snap['date'] and len(snap['profiles']) == (4 if snap.get('teams') else 2) and
         (snap['rows'] or any(p.get('winner') for p in snap['points'])),
@@ -281,22 +285,29 @@ def _publish(db, project, data):
     # Avoid collisions and silently replaying old backups across project copies.
     old = db.execute(
         'SELECT id,project,revision,fingerprint FROM matches WHERE id=? OR project=?',
-        (snap['id'], project['projectId']),
+        (snap['id'], project_id),
     ).fetchall()
     fingerprint = digest(snap)
     for mid, pid, rev, fp in old:
         if (
             mid != snap['id']
-            or pid != project['projectId']
+            or pid != project_id
             or rev > snap['revision']
             or (rev == snap['revision'] and fp != fingerprint)
         ):
             raise Conflict('Match ID collision or newer snapshot in the library')
+    if imported and old:
+        body, = db.execute('SELECT body FROM matches WHERE id=?', (snap['id'],)).fetchone()
+        previous = json.loads(body)
+        if {k: v['id'] for k, v in previous['profiles'].items()} != {k: v['id'] for k, v in snap['profiles'].items()}:
+            raise Conflict('Check the existing A/B profile mapping before importing a correction')
+        if old[0][3] == fingerprint:
+            return False
     db.execute(
         'INSERT OR REPLACE INTO matches VALUES(?,?,?,?,?)',
         (
             snap['id'],
-            project['projectId'],
+            project_id,
             snap['revision'],
             fingerprint,
             json.dumps(snap, ensure_ascii=False, allow_nan=False),
@@ -314,6 +325,7 @@ def _publish(db, project, data):
         '(SELECT 1 FROM participants WHERE participants.match=matches.id)'
     ).fetchall():
         _index_people(db, json.loads(body))
+    return True
 
 
 def library(path, project, data, publish=False):
@@ -560,7 +572,7 @@ def start(directory, source, language, points=None, names=None, title=None, doub
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('directory', type=Path, help='Local editor project')
+    parser.add_argument('directory', type=Path, help='Editor project, or match.json for report and publish')
     sub = parser.add_subparsers(dest='action', required=True)
     begin = sub.add_parser('start', help='Create a new single-source project with bounded points')
     begin.add_argument('source', type=Path, help='Compatible MP4 or prepared .media.json')
@@ -580,16 +592,20 @@ def main():
     pack.add_argument('output', type=Path)
     select = sub.add_parser('match-draft', help='List source points for a private singles export review')
     select.add_argument('output', type=Path, help='New selection JSON outside the project')
-    exchange = sub.add_parser('match-export', help='Export a reviewed match JSON for first-person replay')
-    exchange.add_argument('output', type=Path, help='Separate local series directory, reused for corrections')
-    exchange.add_argument('--selection', type=Path, required=True, help='Reviewed match-draft selection')
-    exchange.add_argument('--replay-file', type=Path, metavar='FILE',
-                          help='Save one local replay JSON with the analysis, cues and optional edit timing')
+    exchange = sub.add_parser('match-export', help='Make match.json for Tenmulate first-person replay, coaching and profiles')
+    exchange.add_argument('output', type=Path, nargs='?', help='Local series directory (default PROJECT-match)')
+    exchange.add_argument('--selection', type=Path, help='Optional match-draft selection. Default is the reviewed source excerpt')
+    output_kind = exchange.add_mutually_exclusive_group()
+    output_kind.add_argument('--match-file', '--replay-file', type=Path, metavar='FILE',
+                             help='Destination for the one local match.json (default in a separate delivery folder)')
+    output_kind.add_argument('--exchange-only', action='store_true',
+                             help='Service attachment or follow only. Omit the local match file')
     exchange.add_argument('--replay-cues', type=Path, metavar='FILE',
                           help='Keep denser fitted samples and save optional local movement and cut cues separately')
     exchange.add_argument('--edited-video', type=Path, help='Bind an editor MP4 and its verified cut to local cues')
     exchange.add_argument('--edit-receipt', type=Path, help='Editor export.json if outside the MP4 folder')
-    exchange.add_argument('--kit', type=Path, required=True, help='Trusted local Tenmulate collaboration/match folder')
+    exchange.add_argument('--kit', type=Path, default=os.environ.get('TENNIS_MATCH_KIT'),
+                          help='Trusted local Tenmulate collaboration/match folder (or TENNIS_MATCH_KIT)')
     exchange.add_argument('--max-mib', type=int, choices=(16, 32), default=32,
                           help='Analysis size ceiling in MiB. Use 16 for older readers (default 32)')
     exchange.add_argument('--stabilize-view', action='append', metavar='ID',
@@ -642,8 +658,12 @@ def main():
     for command in ('publish', 'report'):
         subparser = sub.add_parser(command)
         subparser.add_argument('--library', type=Path, required=command == 'publish')
+        subparser.add_argument('--kit', type=Path, help='Reviewed Tenmulate collaboration/match folder for match.json')
+        subparser.add_argument('--profiles', nargs=2, metavar=('ID_A', 'ID_B'), help='Local profile IDs for match.json')
+        subparser.add_argument('--names', nargs=2, metavar=('NAME_A', 'NAME_B'), help='Private display names')
+        subparser.add_argument('--date', help='Match date YYYY-MM-DD if missing from match.json')
         if command == 'report':
-            subparser.add_argument('--player', required=True, help='Local player ID')
+            subparser.add_argument('--player', required=True, help='Local player ID or A/B for match.json without --profiles')
             subparser.add_argument('--filter', type=json.loads, default={})
             subparser.add_argument('--compare', type=json.loads, help='Question JSON with phase, outcome, field, value, optional against')
             subparser.add_argument('--all-matches', action='store_true')
@@ -655,7 +675,7 @@ def main():
             subparser.add_argument('--include-notes', action='store_true',
                                    help='Include current coach lessons in a single unfiltered HTML brief')
         else:
-            subparser.add_argument('--revision', type=int, required=True)
+            subparser.add_argument('--revision', type=int, help='Required for a project. Match files use their sealed revision')
     args = parser.parse_args()
     if args.action == 'start':
         points = read(args.points) if args.points else None
@@ -669,16 +689,27 @@ def main():
         return
     store = Store(args.directory)
     if args.action in ('match-draft', 'match-export'):
-        from coach_exchange_series import draft, export
+        from coach_exchange_series import default_series, draft, export
         try:
             result = (draft(store, args.output) if args.action == 'match-draft' else
-                      export(store, args.output, args.selection, args.kit, args.previous, args.match_ref,
+                      export(store, args.output or default_series(store), args.selection, args.kit, args.previous, args.match_ref,
                              max_mib=args.max_mib, through=args.through, follow_dir=args.follow_dir,
                              stabilize_views=args.stabilize_view, replay_cues=args.replay_cues,
-                             replay_file=args.replay_file,
+                             match_file=args.match_file, default_match=not args.exchange_only and not args.match_file,
                              edited_video=args.edited_video, edit_receipt=args.edit_receipt))
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
             parser.error(str(exc))
+        if 'matchFile' in result:
+            # Keep the CLI's single default path and checksum unambiguous for general agents.
+            result['file'] = result.pop('matchFile')
+            result['analysisSha256'] = result.pop('sha256')
+            result['sha256'] = result.pop('matchSha256')
+            # The exchange omits serves whose attempt is unknown. Keep its
+            # diagnostics distinct from the contacts the user will see.
+            result['analysisContacts'] = result.pop('contacts', 0)
+            result['schema'] = 'tenmulate-match/v1'
+            result['site'] = 'https://tenmulate.xiaotianfanx.com/match-replay'
+            result['next'] = 'Run replay_render.py --match FILE --viewer A --layout pov --plan-only (B for the other end). Check gaps, then render to MP4 or use --open with an authorized --attach browser.'
         print(json.dumps(result, ensure_ascii=False))
         return
     if args.action == 'pack':
@@ -705,8 +736,38 @@ def main():
         else:
             print(body)
         return
-    p = store.get()
-    data = load(store, p)
+    imported = None
+    if args.action in ('report', 'publish'):
+        if args.directory.is_file():
+            from match_file import open_match
+            args.kit = args.kit or os.environ.get('TENNIS_MATCH_KIT')
+            try:
+                check(args.kit, 'Use --kit or TENNIS_MATCH_KIT with match.json')
+                imported, stamp = open_match(args.directory, args.kit, args.profiles, args.names, args.date)
+                p = dict(projectId='portable:' + imported['id'], outputLanguage='en')
+                if args.action == 'publish':
+                    check(args.profiles and imported['date'], 'Set --profiles ID_A ID_B and supply --date if missing')
+                    check(args.revision in (None, imported['revision']), 'Check the selected match revision')
+                    from job_workspace import safe_path
+                    target = safe_path(args.library)
+                    check(target != safe_path(args.directory), 'Use a separate library file')
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with closing(sqlite3.connect(target)) as db, db:
+                        changed = _save_snapshot(db, p['projectId'], imported, imported=True)
+                    print(json.dumps(dict(match=imported['id'], sha256=stamp, changed=changed)))
+                    return
+                check(not args.include_notes, 'Private notes stay in the original editor project')
+                check(not args.all_matches or (args.profiles and args.library), 'Use --profiles and --library to compare history')
+            except (ValueError, OSError, subprocess.SubprocessError, sqlite3.Error) as exc:
+                parser.error(str(exc))
+            except (KeyError, TypeError, IndexError, AttributeError, OverflowError, RecursionError):
+                parser.error('Invalid match data. Use the original match.json created by match-export.')
+        else:
+            check(not any((args.kit, args.profiles, args.names, args.date)), 'Use file options with match.json only')
+            check(args.action != 'publish' or args.revision is not None, 'Use --revision to publish a project')
+    if not imported:
+        p = store.get()
+        data = load(store, p)
     if args.action == 'draft':
         check(not args.output.exists(), 'Choose a new draft path')
         record = data['record']
@@ -769,9 +830,15 @@ def main():
         bundle(store, args.library, dict(action='publish', revision=args.revision))
         print('Saved local match snapshot')
     elif args.action == 'report':
-        b = bundle(store, args.library)
-        check(not b['stale'], 'Reconcile stale coaching data')
-        people = participants(b['record'], p)
+        if imported:
+            record = dict(profiles=imported['profiles'])
+            history, _ = library(args.library, p, dict(record=record))
+            b = dict(record=record, current=imported, history=history, outdated=[])
+            people = {slot: dict(name=slot) for slot in 'AB'}
+        else:
+            b = bundle(store, args.library)
+            check(not b['stale'], 'Reconcile stale coaching data')
+            people = participants(b['record'], p)
         check(args.player in people, 'Unknown player')
         check(not args.compact or args.format == 'json', '--compact applies to JSON only')
         check(not args.language or args.format == 'html', '--language applies to HTML only')

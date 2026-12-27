@@ -62,6 +62,41 @@ class Client(unittest.TestCase):
             ]
         )
 
+    def test_estimates_and_gaps_stay_in_the_same_reviewed_interval(self):
+        from replay_render import check_gaps, check_repair, repair_rows
+        opts = dict(layout='pov')
+        point = dict(startMs=100, endMs=3200, nearId='A')
+        shot = dict(shotId='s1', playerId='A', tMs=500, result='in', stroke='forehand')
+        reply = dict(shotId='s2', playerId='B', tMs=1400, result='unknown', stroke='backhand')
+        row = dict(shots=[{}, dict(linked=True)])
+        mark = dict(point=1, shot=1, tMs=500, fromMs=500, toMs=1400, kind='reply', recovered=True)
+        plan = dict(review=[], repairs=[mark])
+        self.assertEqual(repair_rows(plan, opts), {(1, 1): mark})
+        for wrong in [dict(layout='diagram'), dict(opts, continuity=False)]:
+            with self.assertRaises(ValueError):
+                repair_rows(plan, wrong)
+        with self.assertRaises(ValueError):
+            repair_rows(dict(plan, repairs=[mark, mark]), opts)
+        def verify(m=mark, end=reply, cues=row, measured=False, cue=None):
+            check_repair(m, point, [shot, end], 1, cues, cue or {}, None, measured)
+        verify()
+        for wrong in [dict(end=dict(reply, playerId='A')), dict(end=dict(reply, stroke='serve')),
+                      dict(cue=dict(secondBounceMs=1200)), dict(m=dict(mark, tMs=499)),
+                      dict(cues=dict(row, cuts=[[100, 900], [1200, 3200]])),
+                      dict(cues=dict(shots=[{}, dict(linked=False)])), dict(measured=True),
+                      dict(m=dict(mark, kind='zone')), dict(m=dict(mark, kind='image')),
+                      dict(m=dict(mark, toMs=1401))]:
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                verify(**wrong)
+        gap = dict(point=1, shot=1, tMs=500, fromMs=710, toMs=1050)
+        clips = [dict(point=1, fromMs=200, toMs=1100)]
+        def validate(*gaps):
+            check_gaps(dict(gaps=list(gaps), clips=clips), {1: [(500,), (1400,)]}, opts)
+        validate(gap)
+        for wrong in [[dict(gap, point=2)], [dict(gap, toMs=1101)], [dict(gap, fromMs=498)], [gap, gap]]:
+            with self.assertRaises(ValueError):
+                validate(*wrong)
+
     def test_venue_is_optional_and_only_applies_to_rendered_courts(self):
         self.assertNotIn("venue", options(self.args, 3))
         for name in ("practice-hall-1", "practice-hall-2"):

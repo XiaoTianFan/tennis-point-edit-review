@@ -316,7 +316,7 @@ def point(row, ranges, evidence, call, ids, clock, derived, report, *, detail=Fa
     )
 
 
-def compile_match(project, record, plan, clock, ids, match_ref, *, stabilize_views=None, cues=None):
+def compile_match(project, record, plan, clock, ids, match_ref, *, stabilize_views=None, cues=None, chart=None):
     check(
         match_ref is None or isinstance(match_ref, str) and ID.fullmatch(match_ref),
         'Use only the opaque match reference provided by the match service',
@@ -358,6 +358,10 @@ def compile_match(project, record, plan, clock, ids, match_ref, *, stabilize_vie
         sizes = {a['id']: (a['width'], a['height']) for a in project['assets']}
         enrich(dict(record, shots=reviewed), selected, points, derived, ids, clock, report, cues, maps,
                pixels=pixels, sizes=sizes)
+        if chart is not None:
+            from match_file import make_chart
+            chart.update(make_chart(project, dict(record, shots=reviewed), derived, ids, points,
+                                    plan['coverage'], chart['revision'], cues, maps, clock))
     surface = record['surface'] if record['surface'] in ('hard', 'grass', 'clay', 'other') else 'unknown'
     return dict(
         schema=SCHEMA,

@@ -14,7 +14,7 @@ LIMIT = 8 * 1024 * 1024
 def extra_flight(shot, following, derived, reply, clock, report):
     """Extend a fit up to, never through, the reply. Reject discontinuous joins."""
     track = shot["track"]
-    if not track or not following or not following["track"] or shot["result"] != "in":
+    if not track or not following or shot["result"] != "in":
         return
     rise = derived.get("rise", {})
     path = rise.get("path")
@@ -28,7 +28,19 @@ def extra_flight(shot, following, derived, reply, clock, report):
     ):
         return
     first = track["samples"][-1]
-    end = following["track"]["samples"][0]
+    if following["track"]:
+        end = following["track"]["samples"][0]
+    else:
+        # rebound_fit already used the reviewed reply's contact pixel, feet
+        # and source time. A missing fit for its *outgoing* path does not
+        # invalidate this incoming arc. Do not issue a contact for the reply.
+        if not (reply.get("contactPx") and reply.get("feet") and reply.get("status") == "reviewed"
+                and following.get("tMs") == clock.event(reply["t"], True)):
+            return
+        end = [following["tMs"], *path[-1][1:]]
+        if (not all(math.isfinite(v) for v in end) or abs(end[1]) > 30 or abs(end[2]) > 50
+                or not 0.12 <= end[3] <= 4.5):
+            return
     # A valid rising fit may still conflict with the *independent* outgoing
     # contact. Never stretch the fitted points into a synthetic return.
     if (

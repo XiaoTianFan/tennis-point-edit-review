@@ -68,57 +68,46 @@ For a self-hosted interactive review see the [static build](demo/lab/README.md).
 
 ## Export a reviewed match to Tenmulate
 
-Use [Match Replay](https://tenmulate.xiaotianfanx.com/match-replay) to play
-reviewed singles points from either end. The export contains the original
-timeline, known contacts, changeovers and available court estimates.
-It works from one bound recording. A missing point keeps its slot. A partial
-rally keeps the contacts you reviewed. Official scoring stays separate.
+Ask for **one match.json**. The same file opens in [Match Replay](https://tenmulate.xiaotianfanx.com/match-replay),
+produces a local report and can join player history. It covers reviewed singles from one
+recording. Changes of end keep the same A and B. Video is optional and stays local.
+Keep the source project if you plan to edit the match again.
 
-For the optional `tennis-match-analysis/v1-draft.1` export, use Node 24 LTS.
-Install the [shared checker](https://github.com/XiaoTianFan/Tenmulate/tree/233ac4df10952f730135ccb164a6321f061f0423/collaboration/match)
-once in a separate trusted checkout. Run these commands from this repository's root.
-
-```sh
-git clone -c core.autocrlf=false --filter=blob:none --sparse https://github.com/XiaoTianFan/Tenmulate.git ../replay-kit
-git -C ../replay-kit sparse-checkout set collaboration
-git -C ../replay-kit checkout --detach 233ac4df10952f730135ccb164a6321f061f0423
-npm --prefix ../replay-kit ci --ignore-scripts
-kit=../replay-kit/collaboration/match
-coach=skills/tennis-point-edit-review/scripts/coach.py
-python "$coach" WORK/edit match-draft WORK/selection.json
-```
-
-Check the proposed clip IDs against live play in the original recording.
-Remove slow motion, unmarked replays and highlights. Keep first faults and lets.
-Use `"partial": true` for missing strokes and `"unknownEnd": true` if the
-camera end is unclear. Insert a known missing point in order with
-`{"pointId":"gap1","clips":[]}`. Leave `coverage` at `excerpt` unless the
-reviewed study covers the entire point inventory.
+Run from this repository's root with the local media tools and Node 24 LTS (24.2+).
+The first command after setting `scripts` installs a small checksum-verified
+[reader](https://github.com/XiaoTianFan/Tenmulate/tree/233ac4df10952f730135ccb164a6321f061f0423/collaboration/match)
+outside the project. A trusted existing reader can also be used. Replace `WORK`
+with your private workspace and `MATCH` below with the printed `file` path.
 
 ```sh
-python "$coach" WORK/edit match-export WORK/series --selection WORK/selection.json --kit "$kit"
+scripts=skills/tennis-point-edit-review/scripts
+kit=$(python "$scripts/match_kit.py" WORK/runtime/reader) || exit 1
+export TENNIS_MATCH_KIT="$kit"
+python "$scripts/coach.py" WORK/edit match-export
 ```
 
-In Match Replay select **Upload JSON** and choose
-`WORK/series/r0000000001/analysis.json`. You can also drop it onto the page.
-Playback is local. For a **single replay file with a synchronized edit**, use
+The default is a chronological excerpt of the reviewed points.
+If the source order or coverage needs qualification, use `match-draft` first
+and give `match-export` the reviewed `--selection`. Preserve faults and lets.
+Mark missing strokes, gaps, unknown ends and changes of camera. Claim whole-match
+coverage only after checking the entire point inventory.
+Revisit the source video and sound for `review.windows` before delivery.
 
-```sh
-python "$coach" WORK/edit match-export WORK/series --selection WORK/selection.json --kit "$kit" \
-  --replay-file WORK/replay.json --edited-video WORK/out/review.mp4
-```
-
-Choose `replay.json` and the same MP4 together on [Match Replay](https://tenmulate.xiaotianfanx.com/match-replay).
-Omit `--edited-video` for reconstruction alone. The video stays on the device.
-**Camera and cuts** switches between video above, below or hidden. The browser
-checks the pairing automatically. An older analysis plus its matching cues
-still works. Use the original `analysis.json` for a match service or follow folder.
-The local replay file differs from a movie's `*.replay.json` delivery receipt.
-
-Browsers with WebMCP can discover `tenmulate_replay_status` and
-`tenmulate_prepare_replay` on the empty page. These tools stage a checked
-file dialog for interactive review. The client below imports files and
-delivers movies independently of browser tool support.
+- **Agent** · Use the client below to load, check, open or render the actual match.
+  [Browser instructions](https://tenmulate.xiaotianfanx.com/llms.txt) cover the
+  local File API and the WebMCP picker.
+- **Manual** · In the local editor choose **Analysis → Match JSON** after starting
+  with the checker configured. On Match Replay choose **Upload JSON** and look for the
+  verified match, revision and point count. The site still reads older replay files
+  and service analyses. Technical reports, project backups and receipts have other uses.
+- **Optional video** · Choose the exact original or add `--edited-video WORK/out/review.mp4`
+  at export and select that same cut. The page checks the pairing and lets you switch
+  the order of the two panels or hide the video.
+- **Local analysis** · Run `python "$scripts/coach.py" MATCH report --player A --format html --output WORK/brief.html`.
+  To save history with the player's agreement, run
+  `python "$scripts/coach.py" MATCH publish --profiles ID_A ID_B --date YYYY-MM-DD --library WORK/history.sqlite`.
+  Map IDs to players once. Use the real date. The same file can be imported again
+  without counting it twice. Publish from a single source per match.
 
 ### Deliver the movie
 
@@ -136,10 +125,17 @@ compressed bytes before loading that version in an isolated, offline browser.
 ```sh
 python -m pip install "playwright>=1.61"
 python -m playwright install chromium
-python skills/tennis-point-edit-review/scripts/replay_render.py WORK/pov.mp4 \
-  --project WORK/edit --selection WORK/selection.json --series WORK/replay-series \
-  --cues WORK/cues.json --replay-file WORK/replay.json --kit "$kit" --viewer A --layout pov
+python "$scripts/replay_render.py" --match MATCH --viewer A --layout pov --plan-only
+python "$scripts/replay_render.py" WORK/pov.mp4 --match MATCH --viewer A --layout pov --require-continuous
 ```
+
+You can replace `--match MATCH` with `--project WORK/edit` for direct delivery.
+The project command returns `matchFile`. New movie receipts are kept under
+`.tenmulate/`. Check `plan.gaps` for intervals where the ball cannot be shown,
+`plan.repairs` for display estimates and `skipped` for excluded content.
+Compare with `--no-continuity`. `--require-continuous` stops before rendering
+if retained play has missing paths or a timing-only substitute. It cannot establish
+measurement accuracy. Estimates never change the underlying shot data or stats.
 
 For comparison use `--layout comparison`. A project can supply the bound
 original directly. With an existing analysis choose `--recording WORK/original.mp4`.
@@ -147,7 +143,7 @@ For an approved editor movie, including the scorecards, add
 `--cut editor --edited-video WORK/out/review.mp4` to the project command.
 Keep the adjacent `export.json` and `project-snapshot.json` together. The
 client verifies the approved MP4, project, source and retained intervals.
-Use a fresh cues filename when adding the cut. Ordinary transcodes cannot
+Ordinary transcodes cannot
 substitute for either recording.
 
 | Goal | Options |
@@ -158,7 +154,7 @@ substitute for either recording.
 | Monitor a long job | Browser stage, progress and available time estimates go to stderr about every 10 seconds. Check the final receipt on stdout after successful exit and save the MP4. |
 | Preserve footage with no usable 3D view | Add `--retain-timing` to a comparison. Combine with `--cut highlights --actor viewer --stroke return` to retain the selected returns with discrete timing diagrams. Count those separately from 3D shots. Gaps stay out. |
 | Keep one diagram for the whole cut | `--layout diagram` puts the verified video above recorded events. For the approved MP4, use `--cut editor`. No WebGL or projected flights. |
-| Use one file | `--replay WORK/replay.json` replaces the project, series, selection and cues inputs. Add `--cut editor --layout comparison --recording WORK/out/review.mp4` for the verified edit. |
+| Use one file | `--match MATCH` loads the exported match. Add `--cut editor --layout comparison --recording WORK/out/review.mp4` for the verified edit. |
 | Place the reconstruction on top | Add `--video-below` to a comparison. |
 | Set a venue for this visit or export | Add `--venue practice-hall-1` or `--venue practice-hall-2` for the indoor courts. The latter is an air-supported hall. Omit the option for the usual venue. It affects presentation only. |
 | Tune first-person view | `--tracking` 0–1.25, `--ball-focus`, `--opponent-focus` and `--target-focus` 0–2. All default to 1. `--split-step` and `--footwork` 0–1 each default to 0.25 in first person. Pass 0 to disable either effect. Simulated movement and ball finishes stay outside the analysis. |
@@ -175,12 +171,12 @@ frame ranges alongside source time. A full normal-speed comparison at the
 same frame rate keeps the approved pictures and continuous court audio
 when you select `--audio`.
 
-The optional `--replay-cues` file from `match-export` carries timing, hands,
+The match contains the timing, hands,
 responses, movement and validated launch evidence. `--projections` explicitly
 enables screened, lower-confidence estimates when available. The renderer
 labels them and reports their counts. Keep local cues outside the analysis
 series, match attachments and follow folder. The shared JSON stays unchanged.
-For reviewed shots that lack a 3D flight, the optional file can also retain
+For reviewed shots that lack a 3D flight, the file can also retain
 up to 64 observed ball positions in original image coordinates. The timing
 diagram shows them as dots as the recording plays. A break in tracking
 stays visible. Keep these screen coordinates out of speed and height estimates.
@@ -190,7 +186,7 @@ Contact uses the centre of the ball. Clearance uses its lower edge. The latter
 appears after the last supporting observation near the net. These ranges
 describe sensitivity to the inputs. They cannot establish a line call.
 
-For long recordings, use a new series and add `--through 1 --follow-dir WORK/points`
+For incremental service-format exports, use a new series and add `--exchange-only --through 1 --follow-dir WORK/points`
 to the first export. Increase the count as more point slots are reviewed.
 Choose **Follow a review folder** in a supporting browser, or append each
 revision manually. Corrections to earlier points require reopening the file.
@@ -207,13 +203,13 @@ located contacts. It cannot establish which court produced a sound.
 
 The updated kit supports 32 MiB of analysis. Pass `--max-mib 16` to
 `match-export` for older readers. Oversized exports fail without losing points.
-For an authorized handoff, send only the JSON and convey the expected
+For an authorized match service attachment, use `--exchange-only` and send the inner `analysis.json`. Convey the expected
 `analysis.sha256` separately. Keep the selection, `private.json` and the series
 directory private. The recording has its own identity and access controls.
 These commands run offline and upload nothing.
 
 To correct the analysis, save and reconcile your edits, draft a fresh selection
-and reuse the series with `--previous` followed by the last file's exact SHA-256.
+and reuse the series with `--previous` followed by the last `analysisSha256` (the inner analysis digest).
 An unchanged export returns the same bytes. See the
 [operator guide](skills/tennis-point-edit-review/references/match-exchange.md)
 for source timing, coverage and recovery.
@@ -288,7 +284,7 @@ explicit confirmation, including in continuous mode. The [cleanup workflow](skil
 preserves original media, the final video, statistics, the reopenable project and
 its dependencies, and all skill content; it verifies integrity and reports net freed space.
 
-The current skill is **2026.12.25-v29.3**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
+The current skill is **2026.12.27-v30**. See the [bilingual serve-speed explanation](docs/serve-speed-explained.md) for event timing, collision handling, physics, required recovery attempts, complete 3D screening and evidence-only/N/A labels.
 
 The previous release combined the local endpoint/vision/review improvements with the cloud v27.0 serve-speed pipeline. The [integration record](docs/v27-integration.md) describes the retained behavior and validation boundaries.
 

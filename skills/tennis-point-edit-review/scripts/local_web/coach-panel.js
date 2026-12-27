@@ -183,6 +183,37 @@ export function panels(ctx) {
     return panel;
   }
 
+  function matchDownload(){
+    if(ctx.readOnly||include||doubles||project.assets.length!==1||!ctx.data.revision)return null;
+    const open=button(l('Match JSON','比赛 JSON'),()=>ctx.run(async()=>{
+      const route='/api/coach/match';
+      const {enabled,edited}=await ctx.api(route);
+      if(!enabled){
+        flash(l('Ask your agent to set TENNIS_MATCH_KIT and restart the editor.',
+          '请让助手设置 TENNIS_MATCH_KIT 后重开编辑器。'));
+        return;
+      }
+      const linked=el('input');linked.type='checkbox';linked.checked=!!edited;
+      const send=button(l('Download match.json','下载 match.json'),()=>ctx.run(async()=>{
+        send.disabled=true;
+        flash(l('Checking recording…','正在核验录像…'));
+        try{
+          const {file,checks}=await ctx.api(route,{revision:project.revision,coachRevision:ctx.data.revision,
+            edited:linked.checked});
+          const a=el('a');a.download='match.json';a.href=URL.createObjectURL(file);
+          document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+          flash(checks?l('Source checks · ','原片待核 · ')+checks:l('Match verified','比赛文件已核验'));
+        }catch(error){flash('');throw error;}finally{send.disabled=false;}
+      }),'primary');
+      const site=el('a','','Tenmulate ↗');
+      site.target='_blank';site.rel='noreferrer noopener';
+      site.href='https://tenmulate.xiaotianfanx.com/match-replay';
+      open.replaceWith(row(small(l('This match · both players · all reviewed points','本场 · 双方 · 全部已核分')),
+        edited?el('label','',linked,l(' Link edit · ',' 关联精剪 · '),edited):null,send,site));
+    }));
+    return open;
+  }
+
   function analysis() {
     ctx.resize=null;
     if(!ctx.data.history||!ctx.data.current.profiles[player])include=false;
@@ -224,7 +255,7 @@ export function panels(ctx) {
     const notes=el('input','');
     notes.type='checkbox';
     const allowNotes=!include&&!Object.keys(filters).length&&result.feedback.length;
-    const downloads=row(small(l('Includes names and times','含显示名和时间')),
+    const downloads=row(matchDownload(),small(l('Brief and CSV include names and times','简报和 CSV 含显示名和时间')),
       allowNotes?label(l('Include coach notes in brief','简报附教练评语'),notes):null,
       button(l('Download brief','下载简报'),()=>downloadReport(ctx,result,options,'html',!!allowNotes&&notes.checked)),
       result.points.points?button(l('Points CSV','逐分 CSV'),()=>downloadReport(ctx,result,options,'points')):null,
