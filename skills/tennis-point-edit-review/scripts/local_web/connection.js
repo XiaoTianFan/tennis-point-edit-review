@@ -11,6 +11,13 @@ async function request(path, data) {
     headers: {'X-Session-Token':token, ...(data?{'Content-Type':'application/json'}:{})},
     ...(data?{method:'POST',body:JSON.stringify(data)}:{})
   });
+  if(r.ok && r.headers?.get?.('X-Match-SHA256')){
+    const file=await r.blob();
+    const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+    const hex=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+    if(hex!==r.headers.get('X-Match-SHA256'))throw Error('Match download changed');
+    return {file,checks:Number(r.headers.get('X-Match-Checks'))};
+  }
   const value = await r.json();
   if (!r.ok) throw Error(value.error || 'Request failed');
   return value;

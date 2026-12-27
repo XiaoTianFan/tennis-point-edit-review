@@ -159,6 +159,7 @@ def parse(body):
 
 
 def conformance(kit, filename):
+    check(kit, 'Set TENNIS_MATCH_KIT or use --kit for the reviewed checker in references/match-exchange.md')
     folder = safe_path(kit)
     script = folder / 'check.mjs'
     key = sha(read_bytes(script))
@@ -297,23 +298,36 @@ def local_replay(body, cues):
     return raw
 
 
-def unpack_replay(path):
+def read_packet(path):
+    from match_file import LIMIT, SCHEMA as MATCH, decode
     file = safe_path(path)
-    check(file.is_file() and file.stat().st_size <= REPLAY_LIMIT, 'Choose a replay JSON up to 48 MiB')
+    check(file.is_file() and file.stat().st_size <= LIMIT, 'Choose a match JSON up to 64 MiB')
     with file.open('rb') as stream:
-        raw = stream.read(REPLAY_LIMIT + 1)
-    check(len(raw) <= REPLAY_LIMIT, 'Replay exceeds 48 MiB')
+        raw = stream.read(LIMIT + 1)
+    check(len(raw) <= LIMIT, 'Match exceeds 64 MiB')
     packet = parse(raw)
-    check(isinstance(packet, dict) and set(packet) == {'schema', 'analysis', 'cues', 'cuesSha256'}
-          and packet['schema'] == REPLAY_SCHEMA and isinstance(packet['analysis'], str)
-          and isinstance(packet['cues'], str), 'Choose a local replay JSON')
+    check(isinstance(packet, dict), 'Choose match.json created by coach.py match-export')
+    unified = packet.get('schema') == MATCH
+    check(unified or (len(raw) <= REPLAY_LIMIT and packet.get('schema') == REPLAY_SCHEMA and
+                      set(packet) == {'schema', 'analysis', 'cues', 'cuesSha256'}),
+          'Choose match.json from coach.py match-export, or an older replay file')
+    check(all(isinstance(packet.get(k), str) for k in ('analysis', 'cues', 'cuesSha256')),
+          'Invalid local match documents')
     body, cues = packet['analysis'].encode('utf-8'), packet['cues'].encode('utf-8')
     from replay_cues import LIMIT
     check(len(body) <= MAX_BYTES and len(cues) <= LIMIT and sha(cues) == packet['cuesSha256'],
           'Check the replay size and cues checksum')
     info = parse(cues)
     check(isinstance(info, dict) and info.get('sha256') == sha(body), 'Replay analysis and cues differ')
-    return body, cues
+    data = parse(body)
+    from replay_cues import SCHEMA as CUES
+    check(isinstance(data, dict) and data.get('schema') == SCHEMA and info.get('schema') == CUES and
+          all(info.get(k) == data.get(k) for k in ('analysisId', 'revision')), 'Check the match revision')
+    return body, cues, decode(packet) if unified else None, sha(raw)
+
+
+def unpack_replay(path):
+    return read_packet(path)[:2]
 
 
 def _same_bytes(path, body):
@@ -340,9 +354,14 @@ def _publish(target, body):
             check(_same_bytes(target, body), 'Published revision changed')
 
 
+def default_series(store):
+    return store.directory.with_name(store.directory.name + '-match')
+
+
 def export(store, output, selection, kit, previous=None, match_ref=None, *, max_mib=32,
            through=None, follow_dir=None, stabilize_views=None, replay_cues=None,
-           edited_video=None, edit_receipt=None, replay_file=None):
+           edited_video=None, edit_receipt=None, replay_file=None, match_file=None, default_match=False,
+           expected_versions=None):
     """Append at most one immutable revision. Retries return the identical file."""
     root = safe_path(output)
     check(
@@ -350,19 +369,29 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
         'Use a separate analysis series directory outside the project',
     )
     check(previous is None or SHA.fullmatch(previous), 'Expected the previous 64-digit SHA-256')
-    selection_bytes = read_bytes(selection)
-    plan = parse(selection_bytes)
+    # Use the same conservative, chronological excerpt as match-draft.
+    # Never manufacture a whole-match claim or promote a review decision.
+    with store.locked():
+        project, record = snapshot(store)
+        coach_revision = load(store, project)['revision'] if edited_video or match_file or default_match else None
+    if expected_versions is not None:
+        check((project['revision'], coach_revision) == expected_versions, 'Reload before exporting the match')
+    selection_bytes = read_bytes(selection) if selection is not None else None
+    plan = parse(selection_bytes) if selection_bytes is not None else source_selection(project, record)
     if through is not None:
         check(type(through) is int and isinstance(plan, dict) and isinstance(plan.get('points'), list)
               and 1 <= through <= len(plan['points']) <= 2000
               and plan.get('coverage') in ('excerpt', 'whole-match'), 'Choose a valid reviewed point count')
         if through < len(plan['points']):
             plan = dict(plan, points=plan['points'][:through], coverage='excerpt')
-    with store.locked():
-        project, record = snapshot(store)
-        coach_revision = load(store, project)['revision'] if edited_video else None
+    if default_match and not match_file:
+        # Keep the handoff in its own folder. No private series files to choose between.
+        match_file = root.parent / (root.name + '-delivery') / 'match.json'
+    check(not (replay_file and match_file), 'Choose just one match file')
+    chart = dict(revision=coach_revision) if match_file else None
+    replay_file = match_file or replay_file
     check(not edit_receipt or edited_video, 'Choose the edited video for this receipt')
-    check(not edited_video or replay_cues or replay_file, 'Use --replay-file or --replay-cues for a local editor cut')
+    check(not edited_video or replay_cues or replay_file, 'Include match.json to bind a local editor cut (legacy clients can use --replay-cues)')
     old, head, prior = load_series(root)
     if old:
         check(match_ref in (None, old['matchRef']), 'Match reference changed. Start a new series')
@@ -382,11 +411,11 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
         for folder in [root, store.directory] + ([safe_path(follow_dir)] if follow_dir is not None else []):
             check(not dest.is_relative_to(folder) and not folder.is_relative_to(dest),
                   'Keep optional replay cues and files outside the project, analysis series and follow folder')
-        check(dest.suffix.lower() == '.json' and dest != safe_path(selection),
+        check(dest.suffix.lower() == '.json' and (selection is None or dest != safe_path(selection)),
               'Use a separate replay cues or replay JSON path')
         cues = {}
     data, report = compile_match(project, record, plan, clock, ids, match_ref,
-                                 stabilize_views=stabilize_views, cues=cues)
+                                 stabilize_views=stabilize_views, cues=cues, chart=chart)
     if old:
         data.update(revision=old['revision'], previousSha256=old['previousSha256'])
     body = encode(data, max_mib=max_mib)
@@ -397,7 +426,7 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
         if follow_dir is not None and previous is None:
             _check_append(old, data)
             previous = head
-        check(previous == head, 'Correction requires --previous with the latest exact package SHA-256')
+        check(previous == head, 'Correction requires --previous with the latest exact analysis SHA-256 (analysisSha256 in the match receipt)')
         check(old['revision'] < 2**31 - 1, 'Revision limit reached')
         data.update(revision=old['revision'] + 1, previousSha256=head)
         body = encode(data, max_mib=max_mib)
@@ -412,8 +441,19 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
         check(replay_cues is None or not replay_cues.exists() or _same_bytes(replay_cues, cues_bytes),
               'Choose a fresh replay cues path for the new evidence')
         if replay_file is not None:
-            packet = local_replay(body, cues_bytes)
+            if chart is not None:
+                from match_file import encode as encode_match, audit
+                packet = encode_match(body, cues_bytes, chart)
+                if default_match:
+                    replay_file = safe_path(replay_file.parent / f"r{data['revision']:010d}-{sha(packet)[:10]}" / 'match.json')
+                    check(not replay_file.is_relative_to(store.directory) and
+                          (not follow_dir or not replay_file.is_relative_to(safe_path(follow_dir))),
+                          'Use a separate delivery folder')
+                report['review'] = audit(data, cues, chart, record, plan, clock)
+            else:
+                packet = local_replay(body, cues_bytes)
             check(not replay_file.exists() or _same_bytes(replay_file, packet),
+                  'Choose a new match.json path for this revision' if match_file else
                   'Choose a fresh replay JSON path for the new evidence')
     revision = data['revision']
     target = root / f'r{revision:010d}'
@@ -440,10 +480,11 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
         with store.locked():
             now, current = snapshot(store)
             check(
-                project['revision'] == now['revision'] and digest(record) == digest(current),
+                project['revision'] == now['revision'] and digest(record) == digest(current)
+                and (not match_file or load(store, now)['revision'] == coach_revision),
                 'Project changed during export. Review it again',
             )
-            check(read_bytes(selection) == selection_bytes, 'Selection changed during export. Review it again')
+            check(selection is None or read_bytes(selection) == selection_bytes, 'Selection changed during export. Review it again')
             check(load_series(root)[1] == head, 'Series changed during export. Check the latest digest')
             unchanged(identity)
             if edited_video:
@@ -468,5 +509,10 @@ def export(store, output, selection, kit, previous=None, match_ref=None, *, max_
                 result.update(replayCues=str(replay_cues), cuesSha256=sha(cues_bytes))
             if replay_file is not None:
                 _publish(replay_file, packet)
-                result.update(replayFile=str(replay_file), replaySha256=sha(packet))
+                if match_file:
+                    result.update(matchFile=str(replay_file), matchSha256=sha(packet), analysisId=data['analysisId'],
+                                  pointCount=len(data['points']), contactCount=report['review']['contacts'],
+                                  cuesSha256=sha(cues_bytes))
+                else:
+                    result.update(replayFile=str(replay_file), replaySha256=sha(packet))
     return result

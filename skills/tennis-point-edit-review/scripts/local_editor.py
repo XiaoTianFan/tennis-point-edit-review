@@ -3,6 +3,7 @@ import argparse
 import copy
 import json
 import mimetypes
+import os
 import hashlib
 import shutil
 import subprocess
@@ -87,7 +88,7 @@ def pick_directory(initial):
         raise ValueError('Native folder picker unavailable; enter the folder path instead')
     return json.loads(result.stdout)['directory']
 
-def make_server(directory, port=0, library=None, also=()):
+def make_server(directory, port=0, library=None, also=(), match_kit=None):
     # One launched session can expose an explicit list of review directories.
     # Bind every request (including media, thumbnails and export polling) to
     # an opaque key. There is no process-global "current" project.
@@ -108,6 +109,8 @@ def make_server(directory, port=0, library=None, also=()):
     job_lock = threading.Lock()
     frame_lock = threading.Lock()
     picker_lock = threading.Lock()
+    match_lock = threading.Lock()
+    match_kit = match_kit or os.environ.get('TENNIS_MATCH_KIT')
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -223,6 +226,9 @@ def make_server(directory, port=0, library=None, also=()):
                 elif route == '/api/coach':
                     from coach import bundle
                     self.reply(bundle(store, library))
+                elif route == '/api/coach/match':
+                    linked = job.get('state') == 'complete' and job.get('revision') == p['revision'] and job.get('userRequested') is True
+                    self.reply(dict(enabled=bool(match_kit), edited=Path(job['path']).name if linked else None))
                 elif route == '/api/context':
                     self.reply({**context(p), 'projectPath': str(store.path)})
                 elif route == '/api/job':
@@ -276,6 +282,45 @@ def make_server(directory, port=0, library=None, also=()):
                 if route == '/api/coach':
                     from coach import bundle
                     self.reply(bundle(store, library, data))
+                elif route == '/api/coach/match':
+                    from coach_exchange_series import default_series, export, load_series
+                    from job_workspace import safe_path
+                    if not match_kit:
+                        raise ValueError('Set TENNIS_MATCH_KIT before launching the editor')
+                    if (not isinstance(data, dict) or set(data) != {'revision', 'coachRevision', 'edited'}
+                            or any(type(data[k]) is not int for k in ('revision', 'coachRevision'))
+                            or type(data['edited']) is not bool):
+                        raise ValueError('Check the project and coaching revisions')
+                    if not match_lock.acquire(blocking=False):
+                        raise Conflict('A match export is already running')
+                    try:
+                        # The browser selects no paths, IDs or file digests. Only the
+                        # exact verified render in this local session can be attached.
+                        with job_lock:
+                            link = job.copy() if data['edited'] else {}
+                        if data['edited'] and (link.get('state') != 'complete' or
+                                              link.get('revision') != data['revision'] or not link.get('receipt')):
+                            raise Conflict('Choose a completed export for this project revision')
+                        series = safe_path(default_series(store))
+                        old, previous, _ = load_series(series)
+                        if old and old['matchRef']:
+                            raise Conflict('Use match-export with the service series')
+                        result = export(store, series, None, match_kit, previous=previous, default_match=True,
+                                        edited_video=link.get('path'), edit_receipt=link.get('receipt'),
+                                        expected_versions=(data['revision'], data['coachRevision']))
+                        file = safe_path(result['matchFile'])
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/json')
+                        self.send_header('Content-Disposition', 'attachment; filename="match.json"')
+                        self.send_header('Content-Length', str(file.stat().st_size))
+                        self.send_header('Cache-Control', 'no-store')
+                        self.send_header('X-Match-Checks', str(result['review']['revisit']))
+                        self.send_header('X-Match-SHA256', result['matchSha256'])
+                        self.end_headers()
+                        with file.open('rb') as stream:
+                            shutil.copyfileobj(stream, self.wfile)
+                    finally:
+                        match_lock.release()
                 elif route == '/api/coach/practice':
                     from coach_practice import practice
                     self.reply(practice(store, library, data))
@@ -365,7 +410,13 @@ def make_server(directory, port=0, library=None, also=()):
                         job.update(state='running', revision=p['revision'], progressPercent=0, stage='compositing', settings=options)
                     def export():
                         try:
-                            export_video(p, store.directory / 'exports' / f'r{p["revision"]}-{time.time_ns()}', lambda v: job.update(v), options, target, user_requested=user_requested, **extra)
+                            folder = store.directory / 'exports' / f'r{p["revision"]}-{time.time_ns()}'
+                            def progress(value):
+                                with job_lock:
+                                    job.update(value)
+                                    if value.get('state') == 'complete':
+                                        job['receipt'] = str(folder / 'export.json')
+                            export_video(p, folder, progress, options, target, user_requested=user_requested, **extra)
                         except Exception as e:
                             job.update(state='failed', error=str(e))
                     threading.Thread(target=export, daemon=True).start()
@@ -376,7 +427,7 @@ def make_server(directory, port=0, library=None, also=()):
                 pass
             except Conflict as e:
                 self.reply({'error': str(e)}, 409)
-            except (ValueError, KeyError, TypeError, StopIteration, OSError, ImportError) as e:
+            except (ValueError, KeyError, TypeError, StopIteration, OSError, ImportError, subprocess.SubprocessError) as e:
                 self.reply({'error': str(e) or 'Invalid operation'}, 400)
 
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
@@ -400,6 +451,7 @@ def main():
     init = sub.add_parser('init'); init.add_argument('plan'); init.add_argument('directory', nargs='?')
     add_create_arguments(init)
     serve = sub.add_parser('serve'); serve.add_argument('directory'); serve.add_argument('--port', type=int, default=0); serve.add_argument('--open', action='store_true')
+    serve.add_argument('--kit', type=Path, help='Trusted match checker (or set TENNIS_MATCH_KIT)')
     serve.add_argument('--library', type=Path, help='Opt in to local coaching history at this SQLite path')
     serve.add_argument('--also', action='append', default=[], type=Path, metavar='PROJECT',
                        help='Add a project to the editor and coaching selector. Repeat for more.')
@@ -455,7 +507,7 @@ def main():
         p = initialize(plan, directory, Path(args.plan).resolve().parent)
         result = {'project': str(Path(directory).resolve() / 'project.json'), 'revision': p['revision']}
     elif args.command == 'serve':
-        server = make_server(args.directory, args.port, args.library, args.also)
+        server = make_server(args.directory, args.port, args.library, args.also, args.kit)
         write(Path(args.directory) / 'session.json', {'url': server.launch_url})
         print(server.launch_url, flush=True)
         if args.open:

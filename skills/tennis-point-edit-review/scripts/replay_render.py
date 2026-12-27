@@ -15,7 +15,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 from coach_exchange import SHA, SCHEMA, check
-from coach_exchange_series import conformance, export, parse, read_bytes, sha, unpack_replay
+from coach_exchange_series import conformance, export, parse, read_bytes, read_packet, sha
 from delivery import SDR, publish_movie, verify_movie
 from job_workspace import safe_path
 from local_model import Store
@@ -94,7 +94,7 @@ def engine_request(route, origin, assets):
 
 def inputs(args):
     """Check all local bytes before giving the browser any file handles."""
-    check(not args.replay_file or args.project, "Use --replay-file with --project")
+    check(not args.replay_file or args.project, "Use --match-file with --project")
     check(not args.projections or args.cues, "Lower-confidence projections require a local cues file")
     use_edit = args.cut == "editor"
     check(not use_edit or args.cues, "Editor cut requires local replay cues")
@@ -114,27 +114,28 @@ def inputs(args):
             args.sha256 is None and args.cues_sha256 is None,
             "Use the generated digests for project renders",
         )
-        check(
-            args.series and args.selection and args.cues,
-            "Project render requires --series, --selection and a new --cues path",
-        )
+        from coach_exchange_series import default_series
         store = Store(args.project)
         movie = (args.edited_video or args.recording) if use_edit else None
         check(not use_edit or movie, "Choose --edited-video for this editor cut")
         result = export(
             store,
-            args.series,
+            args.series or default_series(store),
             args.selection,
             args.kit,
             previous=args.previous,
             replay_cues=args.cues,
-            replay_file=args.replay_file,
+            match_file=args.replay_file,
+            default_match=not args.replay_file,
             edited_video=movie,
             edit_receipt=args.edit_receipt,
         )
         if args.layout in STACKED and not args.recording:
             asset = store.get()["assets"][0]
             args.recording = Path(asset["originalPath"]) if asset.get("originalPath") else None
+        args.match_input = Path(result["matchFile"])
+        args.match_digest = result["matchSha256"]
+        args.source_review = result["review"]
         analysis = Path(result["file"])
         expected = result["sha256"]
         expected_cues = result["cuesSha256"]
@@ -238,6 +239,8 @@ def options(args, count):
         "Use --cut highlights to select a stroke or actor",
     )
     extra = {}
+    if args.no_continuity and not args.engine:
+        extra["continuity"] = False
     if args.venue is not None:
         check(not args.engine and args.layout != "diagram" and args.venue in VENUES,
               "Use --venue with a 3D or first-person layout on the current site")
@@ -355,8 +358,8 @@ def verify_review(rows, data, observations, included, counts, opts):
             )
             gaps.remove(n)
             continue
-        t, track, projection = observations[n][j - 1]
-        evidence = track or projection
+        t, track, projection, recovered = observations[n][j - 1]
+        evidence = track or projection or recovered
         check(
             ms == t
             and keep == ((n, t) in included)
@@ -412,7 +415,86 @@ def verify_index(rows, provenance, clips, fps, speed):
         )
 
 
-def verify_plan(plan, data, opts, cues=None, *, inspect=False):
+def check_gaps(plan, observations, opts):
+    """Only retained intervals on this source clock are relevant to delivery."""
+    gaps = plan.get("gaps", [])
+    check(isinstance(gaps, list) and (not gaps or opts["layout"] != "diagram"), "Invalid missing ball report")
+    end = None
+    clips = {}
+    for c in plan.get("clips", []):
+        if not c.get("timing"):
+            clips.setdefault(c["point"], []).append((c["fromMs"], c["toMs"]))
+    for gap in gaps:
+        check(type(gap) is dict and set(gap) == {"point", "shot", "tMs", "fromMs", "toMs"} and
+              all(type(v) is int for v in gap.values()), "Invalid missing ball interval")
+        n, j, t = gap["point"], gap["shot"], gap["tMs"]
+        a, b = gap["fromMs"], gap["toMs"]
+        hits = observations.get(n, [])
+        check(1 <= j <= len(hits) and t == hits[j-1][0] and t <= a < b
+              and (j == len(hits) or b <= hits[j][0]) and (end is None or a >= end)
+              and any(x <= a and b <= y for x, y in clips.get(n, [])), "Missing ball outside the clip")
+        end = b
+
+
+def repair_rows(plan, opts):
+    """A render estimate can never be counted as a recovered observation."""
+    marks = plan.get("repairs", [])
+    check(isinstance(marks, list) and (not marks or
+          (opts.get("continuity", True) and opts["layout"] != "diagram" and "review" in plan)),
+          "Unexpected ball path estimates")
+    result, prev = {}, (0, 0)
+    for mark in marks:
+        check(type(mark) is dict and set(mark) == {"point", "shot", "tMs", "fromMs", "toMs", "kind", "recovered"}
+              and all(type(mark[k]) is int for k in ("point", "shot", "tMs", "fromMs", "toMs"))
+              and mark["kind"] in ("span", "reply", "net", "stance", "zone", "image", "finish")
+              and type(mark["recovered"]) is bool, "Invalid ball path estimate")
+        key = (mark["point"], mark["shot"])
+        check(key > prev and mark["shot"] > 0, "Unordered ball path estimates")
+        result[key], prev = mark, key
+    return result
+
+
+def check_repair(mark, point, shots, j, row, cue, chart, measured):
+    shot, t = shots[j - 1], mark["tMs"]
+    start, end = mark["fromMs"], mark["toMs"]
+    following = shots[j] if j < len(shots) else None
+    bounds = row.get("cuts", [[point["startMs"], point["endMs"]]])
+    stop = next((b for a, b in bounds if a <= t < b), 0)
+    check(point.get("nearId") and shot["tMs"] == t and t <= start < end < stop
+          and (not following or end <= following["tMs"])
+          and (not cue.get("secondBounceMs") or end < cue["secondBounceMs"])
+          and (not mark["recovered"] or (not measured and start == t)),
+          "Estimated flight outside source shot")
+    if mark["kind"] in ("net", "finish"):
+        fact = next((s for s in chart["points"][mark["point"] - 1]["shots"]
+                     if s["shotId"] == shot["shotId"]), {}) if chart else {}
+        if mark["kind"] == "net":
+            check(shot["result"] == "net" or shot["result"] == "fault" and fact.get("miss") == "net",
+                  "Unexpected net estimate")
+        else:
+            check(not following and shot["result"] == "out" and fact.get("miss") == "long"
+                  and not shot.get("bounce"), "Unexpected estimated finish")
+    if mark["kind"] == "image":
+        rows = row.get("shots", [])
+        if "opening" in row:
+            rows = [row["opening"]["cue"], *rows]
+        check(any(c.get("sourceClock") and len(c.get("imageMarks", {}).get("marks", [])) >= 3
+                  for c in rows[j-1:j+1]), "No contact image for estimate")
+    if mark["kind"] == "zone":
+        detail = chart and chart["points"][mark["point"] - 1]
+        check(detail and any(s.get("regions") for s in [*detail["shots"], detail.get("opening", {})]
+                            if s and s["shotId"] in (shot["shotId"], following and following["shotId"])),
+              "No matching court zone for estimate")
+    if following and end == following["tMs"]:
+        link = (row.get("shots") or [])[j - int("opening" in row)].get("linked") if row else None
+        if "opening" in row and j == 1:
+            link = True
+        check(shot["playerId"] != following["playerId"] and following["stroke"] != "serve"
+              and shot["result"] in ("in", "unknown") and link is not False
+              and 90 <= end - t <= 3200 and not cue.get("secondBounceMs"), "Estimate crosses a break")
+
+
+def verify_plan(plan, data, opts, cues=None, *, inspect=False, chart=None):
     """Check the original and output clocks before committing to a long render."""
     frames, fps = plan["frames"], opts["fps"]
     clips = plan.get("clips")
@@ -470,6 +552,8 @@ def verify_plan(plan, data, opts, cues=None, *, inspect=False):
     # Count contact events separately from the browser's totals. Neither a
     # missing camera nor an optional projection counts as an observed track.
     observations = {}
+    marks = repair_rows(plan, opts)
+    recovered = 0
     provenance = []
     unnumbered = tracks = projected = contacts = 0
     for n in range(opts["first"], opts["last"] + 1):
@@ -504,10 +588,18 @@ def verify_plan(plan, data, opts, cues=None, *, inspect=False):
             projection = bool(opts["projections"] and arc and not shot.get("track"))
             tracks += track
             projected += projection
-            observations[n].append((shot["tMs"], track, projection))
+            repair = marks.get((n, j))
+            if repair:
+                check_repair(repair, point, shots, j, row, cues_by_id.get(shot["shotId"], {}),
+                             chart, track or projection)
+            added = bool(repair and repair["recovered"])
+            recovered += added
+            observations[n].append((shot["tMs"], track, projection, added))
+    check(all(n in observations and 1 <= j <= len(observations[n]) for n, j in marks),
+          "Ball path estimate does not match a shot")
     numbers = []
     in_movie = set()
-    timing_clips = included = included_tracks = included_arcs = timing_hits = 0
+    timing_clips = included = included_tracks = included_arcs = included_added = timing_hits = 0
     for clip in clips:
         check(isinstance(clip, dict), "Missing clip details")
         n, a, b, offset, count = (clip.get(k) for k in ("point", "fromMs", "toMs", "firstFrame", "frames"))
@@ -561,9 +653,10 @@ def verify_plan(plan, data, opts, cues=None, *, inspect=False):
             timing_clips += 1
             timing_hits += len(hits)
         else:
-            check(any(track or arc for _, track, arc in hits), "Clip has no supported flight")
-            included_tracks += sum(track for _, track, _ in hits)
-            included_arcs += sum(arc for _, _, arc in hits)
+            check(any(track or arc or added for _, track, arc, added in hits), "Clip has no supported flight")
+            included_tracks += sum(h[1] for h in hits)
+            included_arcs += sum(h[2] for h in hits)
+            included_added += sum(h[3] for h in hits)
         if grid:
             duration = edited_frames * den * 1000 / (num * opts["speed"])
         else:
@@ -594,7 +687,11 @@ def verify_plan(plan, data, opts, cues=None, *, inspect=False):
         and type(c.get("courtOnly", 0)) is int
         and 0 <= c.get("courtOnly", 0) <= c["selected"]
         and (c["estimatedEyes"] == 0 if opts["layout"] in COURT else c.get("courtOnly", 0) == 0)
-        and c["contacts"] == contacts == c["tracks"] + c["projected"] + c["missingTrack"]
+        and c["contacts"] == contacts == c["tracks"] + c["projected"] + recovered + c["missingTrack"]
+        and type(c.get("recovered", 0)) is int and c.get("recovered", 0) == recovered
+        and type(c.get("selectedRecovered", 0)) is int and type(c.get("selectedRepairs", 0)) is int
+        and 0 <= c.get("selectedRecovered", 0) <= min(recovered, included_added)
+        and c.get("selectedRecovered", 0) <= c.get("selectedRepairs", 0) <= min(c["selected"], len(marks))
         and c["tracks"] == tracks
         and c["projected"] == projected
         and c["selected"] + c["renderedTimingOnly"] == included
@@ -602,8 +699,8 @@ def verify_plan(plan, data, opts, cues=None, *, inspect=False):
         and (c["renderedTimingOnly"] == included and c["selected"] == 0 if diagram
              else c["renderedTimingOnly"] <= c["missingTrack"] + c["missingView"])
         and c["selectedProjections"] <= included_arcs
-        and c["selected"] - c["selectedProjections"] <= included_tracks
-        and c["tracks"] + c["projected"] == c["playable"] + c["missingView"]
+        and 0 <= c["selected"] - c["selectedProjections"] - c.get("selectedRecovered", 0) <= included_tracks
+        and c["tracks"] + c["projected"] + recovered == c["playable"] + c["missingView"]
         and c.get("timingClips", 0) == timing_clips
         and (
             (empty and c["selected"] == 0)
@@ -620,8 +717,14 @@ def verify_plan(plan, data, opts, cues=None, *, inspect=False):
         and (opts["projections"] or not c["projected"]),
         "Missing or inconsistent replay coverage",
     )
+    check_gaps(plan, observations, opts)
     if "review" in plan:
         verify_review(plan["review"], data, observations, in_movie, c, opts)
+        excluded = {(r["point"], r["shot"]) for r in plan["review"]}
+        visible = [m for key, m in marks.items() if key not in excluded]
+        check(len(visible) == c.get("selectedRepairs", 0)
+              and sum(m["recovered"] for m in visible) == c.get("selectedRecovered", 0)
+              and all((m["point"], m["tMs"]) in in_movie for m in visible), "Inconsistent estimated paths")
     if "contactIndex" in plan:
         verify_index(plan["contactIndex"], provenance, clips, fps, opts["speed"])
 
@@ -734,6 +837,18 @@ def render_with_progress(page, auth, recording, timeout, *, handoff=False):
         job.dispose()
 
 
+def verify_open_tab(page, expected):
+    # The header identifies the actual file. A packed match and its
+    # internal analysis have distinct digests, both checked at load time.
+    digest = expected.get("matchSha256") or expected["sha256"]
+    page.wait_for_function(
+        """prefix => window.tenmulateReplay?.status().state === 'manual' &&
+         document.querySelector('.replay-id')?.textContent.includes(prefix)""",
+        arg=digest[:10],
+        timeout=20000,
+    )
+
+
 def run_page(page, args, analysis, expected, temp):
     check(trusted(page.url) == trusted(args.site), "Unexpected replay page or redirect")
     try:
@@ -752,15 +867,21 @@ def run_page(page, args, analysis, expected, temp):
     )
     auth = None
     try:
-        loaded = page.evaluate(
-            "request => window.tenmulateReplay.load(request)",
-            dict(
-                analysis=file_handle(page, analysis),
-                sha256=expected["sha256"],
-                cues=file_handle(page, args.cues),
-                cuesSha256=expected["cuesSha256"],
-            ),
-        )
+        packed = getattr(args, "match_input", None)
+        # New sites verify the same single file as the manual picker. The
+        # pinned offline renderer only accepts its two original documents.
+        chart = None
+        if packed and not args.engine:
+            check(page.evaluate("window.tenmulateReplay.describe?.().schema") == "tenmulate-match/v1",
+                  "Open the updated Tenmulate match replay page to use match.json")
+            _, _, chart, stamp = read_packet(packed)
+            check(stamp == args.match_digest, "The match file changed before import")
+            request = dict(match=file_handle(page, packed), sha256=stamp)
+            expected = dict(expected, matchSha256=stamp, coachingRevision=chart and chart["revision"])
+        else:
+            request = dict(analysis=file_handle(page, analysis), sha256=expected["sha256"],
+                           cues=file_handle(page, args.cues), cuesSha256=expected["cuesSha256"])
+        loaded = page.evaluate("request => window.tenmulateReplay.load(request)", request)
         check(
             isinstance(loaded.get("session"), str) and loaded["session"],
             "No browser receipt for the imported file",
@@ -812,7 +933,15 @@ def run_page(page, args, analysis, expected, temp):
             sha(body) == expected["sha256"] and (not extra or sha(extra) == expected["cuesSha256"]),
             "Local input changed during replay preparation",
         )
-        verify_plan(plan, parse(body), opts, parse(extra) if extra else None, inspect=args.plan_only)
+        data, cues = parse(body), parse(extra) if extra else None
+        if packed and not args.engine:
+            receipt(loaded, dict(contactCount=sum(len(p["shots"]) for p in data["points"]) +
+                                 sum("opening" in p for p in cues["points"]),
+                                 editorSha256=cues.get("editor", {}).get("sha256")))
+        verify_plan(plan, data, opts, cues, inspect=args.plan_only, chart=chart)
+        if args.require_continuous and not args.plan_only:
+            check("gaps" in plan and not plan["gaps"] and not plan["coverage"]["renderedTimingOnly"],
+                  "Unverified or missing flight in the selected clips. Check --plan-only gaps and review.")
         if args.open:
             review = render_with_progress(
                 page, auth, file_handle(page, args.recording), args.timeout, handoff=True
@@ -833,12 +962,7 @@ def run_page(page, args, analysis, expected, temp):
                 ),
             )
             plan["attachedSha256"] = attached["attachedSha256"]
-            page.wait_for_function(
-                """prefix => window.tenmulateReplay?.status().state === 'manual' &&
-                 document.querySelector('.replay-id')?.textContent.includes(prefix)""",
-                arg=expected["sha256"][:10],
-                timeout=20000,
-            )
+            verify_open_tab(page, expected)
         if args.plan_only or args.open:
             return None, {k: v for k, v in plan.items() if k != "session"}
         print(
@@ -1053,14 +1177,29 @@ def portable_movie(path, result, audio, *, approved=None):
     return converted, report
 
 
+def match_details(args):
+    if not getattr(args, "match_input", None):
+        return {}
+    extra = dict(matchFile=str(args.match_input), matchSha256=args.match_digest)
+    if hasattr(args, "source_review"):
+        extra["sourceReview"] = args.source_review
+    return extra
+
+
 def deliver(args):
+    if args.project and not args.cues:
+        with tempfile.TemporaryDirectory() as temp:
+            local = argparse.Namespace(**vars(args))
+            local.cues = Path(temp) / "cues.json"
+            return deliver(local)
     if args.replay:
         check(not any((args.cues, args.cues_sha256, args.sha256, args.replay_file)),
-              "The replay JSON already binds the analysis and cues. Omit separate files and hashes")
-        body, cues = unpack_replay(args.replay)
+              "The match file already binds analysis and cues. Omit separate files and hashes")
+        body, cues, _, stamp = read_packet(args.replay)
         with tempfile.TemporaryDirectory() as temp:
             local = argparse.Namespace(**vars(args))
             local.replay = None
+            local.match_input, local.match_digest = args.replay, stamp
             local.analysis, local.cues = Path(temp) / "analysis.json", Path(temp) / "cues.json"
             local.sha256, local.cues_sha256 = sha(body), sha(cues)
             local.analysis.write_bytes(body)
@@ -1088,16 +1227,21 @@ def deliver(args):
         preview = dict(schema="tenmulate-replay-plan/v1", plan=plan, rendered=False, opened=args.open)
         if args.engine:
             preview["engineSha256"] = ENGINE_SHA256
-        return preview
+        return dict(**preview, **match_details(args))
     check(args.output, "Choose a new MP4 output path or use --plan-only")
     output = safe_path(args.output)
-    report = output.with_suffix(".replay.json")
+    # Keep the reusable match JSON unambiguous in the delivery folder.
+    # Preserve the old receipt location for clients using standalone analysis.
+    bundled = bool(args.project or getattr(args, "match_input", None))
+    report = (safe_path(output.parent / ".tenmulate" / (output.name + ".receipt.json"))
+              if bundled else output.with_suffix(".replay.json"))
     check(
         output.suffix.lower() == ".mp4" and not output.exists() and not report.exists(),
         "Choose a new MP4 and receipt filename",
     )
     analysis, expected = inputs(args)
     output.parent.mkdir(parents=True, exist_ok=True)
+    report.parent.mkdir(mode=0o700, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         folder = Path(tmp)
         path, result = capture(args, analysis, expected, folder)
@@ -1125,7 +1269,7 @@ def deliver(args):
             proof["engineSha256"] = ENGINE_SHA256
         with report.open("x", encoding="utf-8") as handle:
             json.dump(proof, handle, indent=2, allow_nan=False)
-        return dict(**proof, path=str(output), receipt=str(report))
+        return dict(**proof, path=str(output), receipt=str(report), **match_details(args))
 
 
 def parser():
@@ -1140,6 +1284,11 @@ def parser():
         action="store_true",
         help="Use --attach to hand a verified interactive review to the user. No movie.",
     )
+    p.add_argument("--require-continuous", action="store_true",
+                   help="Stop before open/render for missing paths in retained play. Inspect --plan-only first")
+    p.add_argument(
+        "--no-continuity", action="store_true", help="Compare with the original unfilled ball tracks"
+    )
     p.add_argument(
         "--projections", action="store_true", help="Opt into labelled, lower-confidence drawing estimates"
     )
@@ -1151,18 +1300,19 @@ def parser():
     origin = p.add_mutually_exclusive_group(required=True)
     origin.add_argument("--project", type=Path)
     origin.add_argument("--analysis", type=Path)
-    origin.add_argument("--replay", type=Path, help="Local replay JSON with analysis and cues")
-    p.add_argument("--replay-file", type=Path, help="Also save a local replay JSON with --project")
+    origin.add_argument("--match", "--replay", dest="replay", type=Path, help="One match.json from coach.py match-export")
+    p.add_argument("--match-file", "--replay-file", dest="replay_file", type=Path, help="Path for match.json with --project")
     p.add_argument("--series", type=Path)
     p.add_argument("--selection", type=Path)
     p.add_argument("--previous")
     p.add_argument("--sha256", help="Otherwise read the analysis.sha256 from match-export")
-    p.add_argument("--kit", type=Path, required=True)
+    p.add_argument("--kit", type=Path, default=os.environ.get("TENNIS_MATCH_KIT"),
+                   help="Reviewed local Tenmulate collaboration/match folder (or TENNIS_MATCH_KIT)")
     p.add_argument("--cues", type=Path)
     p.add_argument("--cues-sha256")
     p.add_argument("--viewer", required=True)
     p.add_argument("--venue", choices=VENUES, help="Court appearance for this visit or render only")
-    p.add_argument("--layout", required=True, choices=("pov", "comparison", *COURT, "diagram"))
+    p.add_argument("--layout", default="pov", choices=("pov", "comparison", *COURT, "diagram"))
     p.add_argument(
         "--orbit",
         type=float,
